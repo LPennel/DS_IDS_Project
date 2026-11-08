@@ -1,0 +1,29 @@
+
+UNSW-NB15 MVP Intrusion Detection Model
+=======================================
+
+Training records: 175341
+Test records: 82332
+Number of input features: 12
+
+Model: RandomForestClassifier
+Number of trees: 50
+Random state: 42
+
+Test-set metrics
+----------------
+Accuracy:  0.874241
+Precision: 0.826044
+Recall:    0.977433
+F1-score:  0.895385
+
+Confusion matrix (actual rows, predicted columns):
+[[27669  9331]
+ [ 1023 44309]]
+
+Demo events evaluated: 20
+Demo expected-label matches: 13
+Demo accuracy: 65.00%
+
+Note: Demo accuracy is separate from held-out test-set performance.
+Investigate mismatches before relying on live detection.

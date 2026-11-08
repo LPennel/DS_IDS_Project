@@ -1,0 +1,4 @@
+Sample network event prediction
+================================
+event_id  predicted_label predicted_class  attack_confidence  expected_label expected_class source_attack_category  expected_label_numeric  match
+ EVT-002                1          ATTACK                1.0               1         ATTACK         Reconnaissance                       1   True

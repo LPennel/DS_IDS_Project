@@ -1,0 +1,12 @@
+sttl
+ct_state_ttl
+rate
+dload
+dttl
+sload
+sbytes
+dmean
+ct_srv_dst
+smean
+dbytes
+ct_dst_src_ltm

@@ -1,0 +1,179 @@
+DISTRIBUTED NETWORK IDS PROJECT
+Lean Agile Project Plan
+
+Team
+- Saif Ahmad Kidwai
+- Anthony Taayang
+- Lawson
+
+Cadence
+- Weekly team meeting: Tuesday
+- Internal final target: November 20, 2026
+- Working method: short weekly sprints with a demonstrable output at every Tuesday meeting
+
+==================================================
+SPRINT 1 - FOUNDATIONS
+Oct 20 - Oct 27
+Goal: Prove the three core building blocks independently.
+==================================================
+
+SAIF - Redis / Integration Foundation
+Due: Oct 26
+Tasks:
+1. Create/organize the shared OneDrive project repository.
+2. Define the initial shared Redis message contracts.
+3. Install/run Redis locally.
+4. Build a simple Python publisher that publishes a sample event to network.events.
+5. Build/use a test subscriber that receives and prints the event.
+
+Sprint output:
+- Shared repository structure
+- Message contract draft
+- Working Redis Pub/Sub proof
+
+ANTHONY - ML Foundation
+Due: Oct 26
+Tasks:
+1. Use Google Colab.
+2. Load the prepared UNSW-NB15 training/testing data.
+3. Prepare binary labels: NORMAL vs. ATTACK.
+4. Build one scikit-learn preprocessing + Random Forest Pipeline.
+5. Evaluate basic model performance.
+6. Export the complete pipeline as ids_model.joblib.
+7. Produce one sample event that the model can classify.
+
+Sprint output:
+- train_model.ipynb
+- ids_model.joblib
+- model metrics
+- sample input/output
+
+LAWSON - Database Foundation
+Due: Oct 26
+Tasks:
+1. Install/configure MySQL.
+2. Create initial project database.
+3. Create simple tables for users, network_events, detections, alerts.
+4. Establish Python -> SQLAlchemy -> MySQL connectivity.
+5. Insert one sample event/detection/alert.
+6. Read the inserted records back successfully.
+
+Sprint output:
+- Initial schema
+- Working MySQL instance
+- Python/SQLAlchemy database proof
+
+TUESDAY OCT 27 INTEGRATION REVIEW
+Each member demonstrates working output.
+Then confirm the exact Redis payload and DB fields needed for the first integration.
+
+==================================================
+SPRINT 2 - FIRST INTEGRATED PIPELINE
+Oct 27 - Nov 3
+Goal: Event -> Redis -> ML -> Redis -> MySQL works.
+==================================================
+
+SAIF
+- Convert test Redis publisher into initial backend/replay publisher.
+- Publish demo records to network.events.
+- Support integration/debugging.
+
+ANTHONY
+- Create local ML service.
+- Subscribe to network.events.
+- Load ids_model.joblib.
+- Publish prediction/confidence to detection.results.
+
+LAWSON
+- Create initial DB Manager service.
+- Subscribe to network.events and detection.results.
+- Store events and detection results in MySQL.
+
+Integration exit criteria by Nov 3:
+A sample event is published, classified, and stored end-to-end.
+
+==================================================
+SPRINT 3 - ALERTS + REST READS
+Nov 3 - Nov 10
+Goal: Complete backend processing flow and make stored results retrievable.
+==================================================
+
+SAIF
+- Build initial FastAPI Backend endpoints needed by the UI.
+- Implement Backend -> DB Manager REST read path.
+
+ANTHONY
+- Build Alert Service.
+- Subscribe to detection.results.
+- If ATTACK, publish security.alerts.
+
+LAWSON
+- DB Manager subscribes to security.alerts and stores alerts.
+- Build REST read endpoints for recent events/detections/alerts.
+
+Integration exit criteria by Nov 10:
+Event -> detection -> alert (when applicable) -> MySQL works, and stored data can be read through REST.
+
+==================================================
+SPRINT 4 - FRONTEND + SECURITY + FAILURE HANDLING
+Nov 10 - Nov 15
+Goal: Complete required user-facing and graduate-level features.
+==================================================
+
+SAIF
+- Implement JWT authentication and password hashing.
+- Implement Circuit Breaker on Backend -> DB Manager REST communication.
+
+ANTHONY
+- Support ML/Alert integration testing.
+- Capture ML performance evidence.
+- Fix message handling issues.
+
+LAWSON
+- Build simple React dashboard:
+  - login
+  - start/stop or trigger replay
+  - view recent detections
+  - view alerts
+  - simple summary counts
+
+Integration exit criteria by Nov 15:
+The complete required application works through the UI.
+JWT and Circuit Breaker are demonstrable.
+
+==================================================
+SPRINT 5 - RELEASE CANDIDATE / FINALIZATION
+Nov 16 - Nov 20
+Goal: Freeze, test, document, and prepare the professor-facing package.
+==================================================
+
+ALL MEMBERS
+- Run full integration tests.
+- Fix only required defects; avoid new optional features.
+- Capture screenshots/logs/test evidence.
+- Finalize READMEs and startup instructions.
+- Prepare Docker Compose if practical and stable.
+- Verify all required patterns can be explained.
+- Update final presentation.
+- Prepare demo script.
+- Conduct final team rehearsal.
+- Copy approved artifacts into 99_Final_Submission.
+
+FINAL INTERNAL DEADLINE
+November 20, 2026
+
+==================================================
+MVP PRIORITY ORDER
+==================================================
+1. ML model works independently.
+2. MySQL persistence works independently.
+3. Redis Pub/Sub works independently.
+4. Integrate event -> ML -> database.
+5. Add Alert Service.
+6. Add DB Manager REST reads.
+7. Add React dashboard.
+8. Add JWT security.
+9. Add Circuit Breaker.
+10. Final testing/documentation/demo.
+
+Do not add optional features until items 1-9 work.

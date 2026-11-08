@@ -1,0 +1,215 @@
+DISTRIBUTED NETWORK IDS
+FIRST END-TO-END INTEGRATION TEST
+
+Objective
+---------
+Prove that one network event can move through the distributed
+system from the Backend to Redis, through the ML Service, and
+into MySQL through the DB Manager.
+
+Target Flow
+-----------
+demo_network_events.csv
+        |
+        v
+FastAPI Backend
+        |
+        v
+Redis: network.events
+        |
+        +--------------------+
+        |                    |
+        v                    v
+ML Detection Service     DB Manager
+        |                    |
+        v                    v
+ids_model.joblib         NETWORK_EVENT
+        |
+        v
+Redis: detection.results
+        |
+        v
+DB Manager
+        |
+        v
+DETECTIONS
+
+
+STARTUP ORDER
+=============
+
+1. Start Docker Desktop.
+
+2. Start Redis.
+
+Command:
+docker start ids-redis
+
+Verify:
+docker ps
+
+
+3. Start MySQL.
+
+Owner:
+Lawson
+
+Verify:
+Database ds_ids_project is available.
+
+
+4. Start DB Manager Redis subscriber.
+
+Owner:
+Lawson
+
+Expected:
+DB Manager listens for:
+- network.events
+- detection.results
+
+
+5. Start ML Detection Service.
+
+Owner:
+Anthony
+
+Expected:
+ML Service subscribes to:
+network.events
+
+It should load:
+ids_model.joblib
+
+
+6. Start FastAPI Backend.
+
+Owner:
+Saif
+
+From:
+05_Backend_API
+
+Command:
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --reload
+
+Verify:
+Invoke-RestMethod http://127.0.0.1:8000/health
+
+Expected:
+status = ok
+service = backend-api
+
+
+7. Trigger simulation.
+
+Owner:
+Saif
+
+Command:
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/simulate
+
+Expected:
+5 events published:
+EVT-001
+EVT-002
+EVT-003
+EVT-004
+EVT-005
+
+
+EXPECTED MESSAGE FLOW
+=====================
+
+Backend publishes:
+network.events
+
+ML Service receives:
+network.events
+
+ML Service publishes:
+detection.results
+
+DB Manager receives:
+network.events
+detection.results
+
+
+SUCCESS CRITERIA
+================
+
+For each test event:
+
+1. Backend publishes the event.
+
+2. ML Service receives the same event_id.
+
+3. ML Service produces:
+   NORMAL or ATTACK
+
+4. ML Service publishes:
+   event_id
+   prediction
+   confidence
+   timestamp
+
+5. DB Manager stores the original event
+   in NETWORK_EVENT.
+
+6. DB Manager stores the ML result
+   in DETECTIONS.
+
+7. The event_id must match across
+   NETWORK_EVENT and DETECTIONS.
+
+
+FIRST TRACE TEST
+================
+
+Use EVT-002 as the first event to trace.
+
+Confirm:
+
+Backend:
+EVT-002 published
+
+ML Service:
+EVT-002 received
+Prediction generated
+
+Redis:
+detection.results published
+
+MySQL:
+NETWORK_EVENT contains EVT-002
+DETECTIONS contains EVT-002
+
+
+IMPORTANT
+=========
+
+Do not start the simulation until both:
+
+- ML Service
+- DB Manager subscriber
+
+are already running.
+
+Redis Pub/Sub does not retain messages for subscribers that
+were offline when the message was published.
+
+
+NOT PART OF THIS TEST
+=====================
+
+Do not troubleshoot or add these during the first integration:
+
+- React frontend
+- JWT authentication
+- Circuit Breaker
+- Alert Service
+- security.alerts
+- Docker Compose
+- advanced ML tuning
+
+First make the core path work.

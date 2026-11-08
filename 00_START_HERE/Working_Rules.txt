@@ -1,0 +1,147 @@
+DISTRIBUTED NETWORK IDS PROJECT
+Team Working Rules
+
+Purpose
+These rules keep the shared OneDrive repository clean, reduce integration problems, and make the final professor submission easy to prepare.
+
+1. ONE SHARED SOURCE OF TRUTH
+- Save project work inside the shared OneDrive project folder.
+- Do not keep the only copy of project work on a personal computer.
+- Do not create parallel personal versions of shared design documents.
+
+2. WORK IN YOUR ASSIGNED COMPONENT FOLDER
+Initial ownership:
+- Saif: Backend/API, integration, security, Circuit Breaker
+- Anthony: ML Model, ML Service, Alert Service
+- Lawson: MySQL, DB Manager, frontend support
+
+Do not reorganize another member's component folder without agreement.
+
+3. DO NOT USE CONFUSING FILE NAMES
+Do not create:
+- final.docx
+- final2.docx
+- latest.docx
+- use_this_one.docx
+
+For documents, use:
+YYYY-MM-DD_Document_Name_vMajor.Minor.ext
+
+Examples:
+2026-10-20_Redis_Message_Contract_v0.1.txt
+2026-11-10_Final_Demo_Script_v0.9.docx
+2026-11-18_Final_Presentation_v1.0.pptx
+
+Version guidance:
+- v0.1 = first draft
+- v0.2, v0.3 = working revisions
+- v0.9 = ready for final review
+- v1.0 = approved/final
+
+For source code, keep stable file names such as app.py, main.py, model_service.py. Do not create app_final2.py.
+
+4. INTERFACE CHANGES MUST BE AGREED FIRST
+Before changing anything that another component depends on, update the shared interface contract and notify the team.
+
+This includes:
+- Redis channel names
+- Redis JSON fields
+- REST endpoint names/payloads
+- MySQL schema/table changes
+- ML feature/input format
+
+Current locked Redis channels:
+- network.events
+- detection.results
+- security.alerts
+
+5. WEEKLY TUESDAY MEETING EXPECTATION
+Before each Tuesday meeting:
+- Upload your current work to the shared folder.
+- Update your task status.
+- Be prepared to show a working output, not only describe progress.
+- List any blockers that require another team member.
+
+Meeting agenda:
+1. What was completed?
+2. Quick demo/evidence.
+3. What is blocked?
+4. What needs to be integrated?
+5. What decisions need to be made?
+6. Assign next-week tasks and owners.
+
+6. KEEP THE MVP SIMPLE
+Do not add optional features until the complete required flow works.
+
+MVP first:
+Backend -> Redis -> ML -> Redis -> DB Manager -> MySQL -> Alert -> Dashboard
+
+Avoid until MVP works:
+- multi-class attack prediction
+- advanced analytics
+- cloud deployment
+- Kubernetes
+- Kafka
+- live packet capture
+- complicated IAM/RBAC
+- advanced alert workflows
+
+7. DEVELOPMENT AND INTEGRATION RULE
+Each component should be independently testable before integration.
+
+Examples:
+- ML model must classify a sample event on its own.
+- DB Manager must insert/read data on its own.
+- Redis publisher/subscriber must work on its own.
+
+Then integrate incrementally.
+Do not wait until the final week to combine all components.
+
+8. SECURITY / SECRETS
+Never store real passwords, private keys, API secrets, or personal credentials in the shared repository.
+Use sample configuration files with placeholders such as:
+JWT_SECRET=REPLACE_ME
+DB_PASSWORD=REPLACE_ME
+
+9. DATA RULE
+Do not duplicate the full UNSW-NB15 dataset across multiple folders.
+Keep one authoritative source under 03_Data.
+Use a small demo sample for integration/testing.
+
+10. DOCUMENTATION RULE
+Every component should include a short README explaining:
+- purpose
+- dependencies
+- how to run it
+- inputs
+- outputs
+- known limitations
+
+11. TEST EVIDENCE
+When something works, save evidence under 10_Testing when appropriate:
+- screenshots
+- logs
+- test output
+- ML metrics
+- Circuit Breaker demonstration
+- authentication test
+
+12. FINAL SUBMISSION FOLDER
+Do not actively develop inside 99_Final_Submission.
+Near completion, copy only approved final artifacts into it.
+The team should be able to zip this folder and share it with the professor without cleanup.
+
+13. DISAGREEMENTS / DESIGN CHANGES
+If the team disagrees on a technical choice:
+1. Prefer the simplest implementation that satisfies the course requirement.
+2. Prefer the architecture approved by the instructor.
+3. Record the decision and reason.
+4. Avoid changing locked decisions unless there is a real implementation blocker.
+
+14. DEFINITION OF A COMPLETE WEEKLY TASK
+A task is complete when:
+- the output exists,
+- it works at the agreed level,
+- it is uploaded to the correct folder,
+- another member can understand or use it,
+- dependencies/assumptions are documented.

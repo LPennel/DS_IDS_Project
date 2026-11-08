@@ -1,0 +1,98 @@
+DISTRIBUTED NETWORK IDS
+REDIS PUB/SUB MESSAGE CONTRACTS
+
+Version: 0.1
+
+==================================================
+CHANNEL 1: network.events
+==================================================
+
+Publisher:
+Backend / API Service
+
+Subscribers:
+ML Detection Service
+DB Manager Service
+
+Purpose:
+Carries one simulated network event for classification and storage.
+
+Message Format:
+
+{
+    "event_id": "EVT-001",
+    "timestamp": "2026-10-22T13:07:04",
+    "features": {
+        "sttl": 254.0,
+        "ct_state_ttl": 2.0,
+        "rate": 90909.0902,
+        "dload": 0.0,
+        "dttl": 0.0,
+        "sload": 180363632.0,
+        "sbytes": 496.0,
+        "dmean": 0.0,
+        "ct_srv_dst": 2.0,
+        "smean": 248.0,
+        "dbytes": 0.0,
+        "ct_dst_src_ltm": 2.0
+    }
+}
+
+
+==================================================
+CHANNEL 2: detection.results
+==================================================
+
+Publisher:
+ML Detection Service
+
+Subscribers:
+Alert Service
+DB Manager Service
+
+Purpose:
+Carries the ML classification result.
+
+Message Format:
+
+{
+    "event_id": "EVT-001",
+    "prediction": "ATTACK",
+    "confidence": 0.93,
+    "timestamp": "2026-10-22T13:07:05"
+}
+
+
+==================================================
+CHANNEL 3: security.alerts
+==================================================
+
+Publisher:
+Alert Service
+
+Subscriber:
+DB Manager Service
+
+Purpose:
+Carries a security alert when the ML result is ATTACK.
+
+Message Format:
+
+{
+    "event_id": "EVT-001",
+    "prediction": "ATTACK",
+    "confidence": 0.93,
+    "timestamp": "2026-10-22T13:07:06"
+}
+
+
+IMPORTANT
+---------
+The MVP uses exactly these three Redis channels:
+
+network.events
+detection.results
+security.alerts
+
+Any changes to field names or channel names should be agreed by the team
+before implementation because multiple services depend on these contracts.
