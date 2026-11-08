@@ -1,0 +1,42 @@
+DISTRIBUTED NETWORK IDS
+REDIS PUB/SUB SMOKE TEST RESULT
+
+Date: October 22, 2026
+Status: PASSED
+
+Test Objective
+--------------
+Verify that simulated UNSW-NB15 network events can be published
+by one Python process and received by an independent Python
+process through Redis Pub/Sub.
+
+Redis Channel
+-------------
+network.events
+
+Test Data
+---------
+03_Data\Demo_Sample\demo_network_events.csv
+
+Test Performed
+--------------
+1. Redis server started successfully in Docker.
+2. Redis PING command returned PONG.
+3. Python successfully connected to Redis.
+4. Subscriber connected to network.events.
+5. Publisher read actual demo records from the UNSW-NB15 dataset.
+6. Publisher sent EVT-001 through EVT-005.
+7. Subscriber successfully received EVT-001 through EVT-005.
+8. Each received event contained the agreed 12 ML input features.
+
+Result
+------
+PASS
+
+The Redis Pub/Sub communication path for network.events is
+working successfully.
+
+Future Integration
+------------------
+The temporary test subscriber will later be replaced by the
+ML Detection Service developed by the team.
