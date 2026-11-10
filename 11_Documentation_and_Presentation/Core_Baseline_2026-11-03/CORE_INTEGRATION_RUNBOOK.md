@@ -278,7 +278,7 @@ DETECTION STORED
 ## 11. Verify MySQL counts and detections
 
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS network_event_count FROM network_event; SELECT COUNT(*) AS detection_count FROM detections; SELECT event_id, prediction, confidence FROM detections ORDER BY event_id;"
+& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS network_event_count FROM network_event; SELECT COUNT(*) AS detection_count FROM detections; SELECT COUNT(*) AS alert_count FROM alerts; SELECT event_id, prediction, confidence FROM detections ORDER BY event_id;"
 ```
 
 Expected:

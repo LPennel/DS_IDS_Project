@@ -5,7 +5,7 @@ import redis
 from sqlalchemy.orm import sessionmaker
 
 from SQLAlchemy_IDS_ConnectMySQL import engine
-from SQLAlchemy_IDS_CreateTables import NetworkEvent, Detections
+from SQLAlchemy_IDS_CreateTables import NetworkEvent, Detections, Alerts
 
 
 REDIS_HOST = "localhost"
@@ -13,6 +13,7 @@ REDIS_PORT = 6379
 
 NETWORK_CHANNEL = "network.events"
 DETECTION_CHANNEL = "detection.results"
+ALERT_CHANNEL = "security.alerts"
 
 
 # Create database session factory
@@ -36,12 +37,14 @@ print("Connected to MySQL through SQLAlchemy.")
 pubsub = redis_client.pubsub()
 pubsub.subscribe(
     NETWORK_CHANNEL,
-    DETECTION_CHANNEL
+    DETECTION_CHANNEL,
+    ALERT_CHANNEL
 )
 
 print("DB Manager listening on:")
 print(f"- {NETWORK_CHANNEL}")
 print(f"- {DETECTION_CHANNEL}")
+print(f"- {ALERT_CHANNEL}")
 print("Press Ctrl+C to stop.")
 
 
@@ -158,6 +161,65 @@ def save_detection(data):
         session.close()
 
 
+def save_alerts(data):
+    session = Session()
+
+    try:
+        event_id = data["event_id"]
+
+        existing = (
+            session.query(Alerts)
+            .filter(Alerts.event_id == event_id)
+            .first()
+        )
+
+        if existing:
+            existing.prediction = data["prediction"]
+            existing.confidence = data["confidence"]
+            existing.alert_timestamp = parse_timestamp(
+                data["timestamp"]
+            )
+            existing.received_at = datetime.now()
+
+            action = "UPDATED"
+
+        else:
+            alert_id = f"A-{event_id[-3:]}"
+
+            record = Alerts(
+                alert_id=alert_id,
+                event_id=event_id,
+                prediction=data["prediction"],
+                confidence=data["confidence"],
+                alert_timestamp=parse_timestamp(
+                    data["timestamp"]
+                ),
+                received_at=datetime.now()
+            )
+
+            session.add(record)
+
+            action = "INSERTED"
+
+        session.commit()
+
+        print()
+        print("12")
+        print("ALERT STORED")
+        print("----------------")
+        print(f"Event: {event_id}")
+        print(f"Prediction: {data['prediction']}")
+        print(f"Confidence: {data['confidence']}")
+        print(f"Action: {action}")
+
+    except Exception:
+        session.rollback()
+        raise
+
+    finally:
+        session.close()
+
+
 for message in pubsub.listen():
 
     if message["type"] != "message":
@@ -170,9 +232,10 @@ for message in pubsub.listen():
 
         if channel == NETWORK_CHANNEL:
             save_network_event(data)
-
         elif channel == DETECTION_CHANNEL:
             save_detection(data)
+        elif channel == ALERT_CHANNEL:
+            save_alerts(data)
 
     except Exception as exc:
         print()
