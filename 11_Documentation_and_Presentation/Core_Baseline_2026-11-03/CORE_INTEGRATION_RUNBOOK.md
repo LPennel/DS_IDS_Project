@@ -158,6 +158,13 @@ Open another PowerShell window:
 cd "$env:OneDrive\Distributed_Network_IDS_Project\05_Backend_API"
 ```
 
+Set MySQL password for this window:
+
+```powershell
+$secure = Read-Host "Enter your MySQL root password" -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+```
+
 Start:
 
 ```powershell
@@ -228,6 +235,30 @@ channel         network.events
 published_count 5
 events          EVT-001 ... EVT-005
 ```
+
+Detections Read
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/detections
+```
+
+Expected:
+```text
+status    detections
+------    ----------
+completed {@{detection_id=D-001; event_id=EVT-001; prediction=ATTACK; co...
+```
+
+
+Network Events Read
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/detections
+```
+
+Expected:
+```text
+status    detections
+------    ----------
+completed {@{event_id=EVT-001; event_timestamp=2026-11-10T14:19:17}, @{e...
 
 ---
 
