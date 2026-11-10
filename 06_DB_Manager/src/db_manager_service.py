@@ -1,3 +1,6 @@
+## REDIS Message storage in MySQL Database
+## Authors: Saif and Lawson
+
 import json
 from datetime import datetime
 
