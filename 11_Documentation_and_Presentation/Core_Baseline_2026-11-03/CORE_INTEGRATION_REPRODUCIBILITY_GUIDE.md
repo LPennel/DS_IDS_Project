@@ -2,7 +2,7 @@
 ## Core Integration Reproducibility Guide
 
 **Project:** CS512A Distributed Network Intrusion Detection and Alerting System  
-**Baseline date:** 2026-11-03  
+**Baseline date:** 2026-11-03 · **Updated:** 2026-11-10 (Alert Service + `security.alerts` persistence)  
 **Purpose:** Allow another team member to reproduce the working core integration on a Windows machine.
 
 ---
@@ -17,45 +17,50 @@ FastAPI Backend
       | publish: network.events
       v
 Redis Pub/Sub
-      |-------------------------> DB Manager
-      |                              |
-      v                              v
-ML Detection Service            NETWORK_EVENT
+      |-------------------------> DB Manager -> NETWORK_EVENT
+      v
+ML Detection Service
       |
       | publish: detection.results
       v
 Redis Pub/Sub
+      |-------------------------> DB Manager -> DETECTIONS
+      v
+Alert Service (only if prediction = ATTACK)
+      |
+      | publish: security.alerts
+      v
+Redis Pub/Sub
       |
       v
-DB Manager
-      |
-      v
-DETECTIONS
-      |
-      v
-MySQL
+DB Manager -> ALERTS -> MySQL
 ```
 
-Five demo events (`EVT-001` through `EVT-005`) were published, classified, and persisted.
+Five demo events (`EVT-001` through `EVT-005`) were published, classified, persisted, and alerted on.
 
-Successful direct MySQL verification:
+Successful direct MySQL verification (2026-11-10):
 
 ```text
 network_event_count = 5
 detection_count     = 5
+alert_count         = 4
 ```
 
-Known-good detection output:
+Known-good output:
 
 ```text
-EVT-001  ATTACK  0.82
-EVT-002  ATTACK  1.00
-EVT-003  NORMAL  0.54
-EVT-004  ATTACK  1.00
-EVT-005  ATTACK  0.6935
+EVT-001  ATTACK  0.82    A-001
+EVT-002  ATTACK  1.00    A-002
+EVT-003  NORMAL  0.54    (no alert)
+EVT-004  ATTACK  1.00    A-004
+EVT-005  ATTACK  0.6935  A-005
 ```
 
-`EVT-002` was successfully traced through `NETWORK_EVENT` and `DETECTIONS` using the same `event_id`.
+`EVT-002` was traced through `NETWORK_EVENT`, `DETECTIONS` and `ALERTS` using the same `event_id`.
+
+Milestone records:
+- `CORE_INTEGRATION_TEST_RESULT_2026-11-03.md` (events + detections)
+- `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Test_Result_v0.1.md` (alerts)
 
 ---
 
@@ -153,7 +158,7 @@ POST /simulate
 ```text
 06_DB_Manager\src\SQLAlchemy_IDS_ConnectMySQL.py
 06_DB_Manager\src\SQLAlchemy_IDS_CreateTables.py
-06_DB_Manager\src\db_manager_service.py
+06_DB_Manager\src\db_manager_service.py          (subscribes to all 3 channels since 2026-11-10)
 06_DB_Manager\tests\SQLAlchemy_IDS_Test.py
 06_DB_Manager\database_design\IDS_ERD.png
 06_DB_Manager\README_DB_Manager.txt
@@ -161,6 +166,23 @@ POST /simulate
 ```
 
 `SQLAlchemy_IDS_ConnectMySQL.py` reads the MySQL password from the `DB_PASSWORD` environment variable. Passwords must not be hardcoded in shared source code.
+
+## Alert Service
+
+```text
+07_Alert_Service\src\alert_service.py
+07_Alert_Service\requirements.txt
+07_Alert_Service\README_Alert_Service.txt
+```
+
+## Integration and testing
+
+```text
+09_Integration_and_Deployment\CORE_INTEGRATION_RUNBOOK.md
+09_Integration_and_Deployment\2026-11-10_Alert_Service_Integration_Guide_v0.1.md
+10_Testing\Alert_Service_Tests\test_alert_service_standalone.py
+10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Test_Result_v0.1.md
+```
 
 ---
 
@@ -340,6 +362,14 @@ network_event
 users
 ```
 
+Also confirm the ALERTS columns match the code (`create_all` never alters an existing table):
+
+```powershell
+& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; DESCRIBE alerts;"
+```
+
+Expected columns: `alert_id, event_id, confidence, prediction, alert_timestamp, received_at`.
+
 ## Test DB foundation
 
 ```powershell
@@ -481,7 +511,54 @@ service = backend-api
 
 ---
 
-# 10. Redis contracts
+# 10. Alert Service setup
+
+Navigate:
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\07_Alert_Service"
+```
+
+Create environment and install:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -c "import redis; print(redis.__version__)"
+```
+
+Expected:
+
+```text
+8.1.0
+```
+
+No MySQL access or `DB_PASSWORD` is needed. The Alert Service talks only to Redis.
+
+## Standalone test (Redis + Alert Service only; ML and DB Manager stopped)
+
+Tab A:
+
+```powershell
+.\.venv\Scripts\python.exe src\alert_service.py
+```
+
+Second tab:
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project"
+.\07_Alert_Service\.venv\Scripts\python.exe 10_Testing\Alert_Service_Tests\test_alert_service_standalone.py
+```
+
+Expected:
+
+```text
+RESULT: PASS (6/6 checks)
+```
+
+---
+
+# 11. Redis contracts
 
 ## `network.events`
 
@@ -522,7 +599,7 @@ Publisher:
 
 Subscribers:
 - DB Manager
-- Alert Service later
+- Alert Service
 
 Payload shape:
 
@@ -537,9 +614,30 @@ Payload shape:
 
 `confidence` means probability of the predicted class.
 
+## `security.alerts`
+
+Publisher:
+- Alert Service (only when prediction = ATTACK)
+
+Subscriber:
+- DB Manager
+
+Payload shape (same four fields; `timestamp` = time the alert was raised):
+
+```json
+{
+  "event_id": "EVT-002",
+  "prediction": "ATTACK",
+  "confidence": 1.0,
+  "timestamp": "2026-11-10T16:42:35"
+}
+```
+
 ---
 
-# 11. Integration issue already resolved
+# 12. Integration issues already resolved
+
+## 12.1 `model_version` mismatch (2026-11-03)
 
 The first detection persistence attempt failed with:
 
@@ -557,9 +655,21 @@ Resolution:
 
 This is useful evidence of a real interface/schema mismatch discovered during independent module integration.
 
+## 12.2 Alerts = 0 while detections = 5 (2026-11-10)
+
+Cause:
+- the Alert Service process had been stopped before `/simulate`
+- Redis Pub/Sub does not store messages, so the detections it missed were never alerted
+
+Resolution:
+- clean shutdown and ordered restart
+- mandatory pre-flight check `PUBSUB NUMSUB` = 2 / 2 / 1 before every `/simulate`
+
+This is useful evidence of Pub/Sub's at-most-once delivery (consistency-model discussion).
+
 ---
 
-# 12. Repeated test behavior
+# 13. Repeated test behavior
 
 The DB Manager checks existing records by `event_id`.
 
@@ -575,43 +685,41 @@ Later runs:
 Action: UPDATED
 ```
 
-Both are expected.
+Both are expected. This applies to NETWORK_EVENT, DETECTIONS and ALERTS.
 
 ---
 
-# 13. Direct persistence verification
+# 14. Direct persistence verification
 
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS network_event_count FROM network_event; SELECT COUNT(*) AS detection_count FROM detections; SELECT event_id, prediction, confidence FROM detections ORDER BY event_id;"
+& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS events FROM network_event; SELECT COUNT(*) AS detections FROM detections; SELECT COUNT(*) AS alerts FROM alerts; SELECT n.event_id, d.prediction, d.confidence, d.detection_timestamp, a.alert_id, a.alert_timestamp, a.received_at AS alert_received_at FROM network_event n JOIN detections d ON d.event_id = n.event_id LEFT JOIN alerts a ON a.event_id = n.event_id ORDER BY n.event_id;"
 ```
 
 Expected:
 
 ```text
-network_event_count = 5
-detection_count = 5
+events = 5
+detections = 5
+alerts = 4
 ```
 
 ## Trace `EVT-002`
 
-```powershell
-& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT event_id, event_timestamp, received_at FROM network_event WHERE event_id='EVT-002'; SELECT event_id, prediction, confidence, detection_timestamp, received_at FROM detections WHERE event_id='EVT-002';"
-```
-
 Expected:
-- `EVT-002` exists in both tables
+- `EVT-002` exists in NETWORK_EVENT, DETECTIONS and ALERTS
 - prediction = `ATTACK`
 - confidence = `1`
+- alert_id = `A-002`
+- `EVT-003` has no alert (NORMAL)
 
 ---
 
-# 14. Not yet implemented
+# 15. Not yet implemented
 
 This baseline does not yet include:
 
-- Alert Service
-- `security.alerts` persistence
 - DB Manager REST read API
+- Repository Pattern refactor in DB Manager
 - Backend -> DB Manager REST integration
 - Circuit Breaker
 - JWT authentication
@@ -622,24 +730,12 @@ This baseline does not yet include:
 
 ---
 
-# 15. Shutdown
+# 16. Shutdown
 
-Stop Python services using:
-
-```text
-Ctrl+C
-```
-
-If a service appears stuck:
-
-```powershell
-Get-CimInstance Win32_Process |
-Where-Object { $_.Name -eq "python.exe" -or $_.Name -eq "pythonw.exe" } |
-Select-Object ProcessId, CommandLine |
-Format-List
-```
-
-Identify the service by command line before terminating anything.
+Ctrl+C is often ignored by services blocked on Redis. Use the CLEAN SHUTDOWN block in `CORE_INTEGRATION_RUNBOOK.md`:
+- force-stop IDS processes
+- free port 8000
+- run `docker restart ids-redis`
 
 Stop Redis:
 
@@ -651,7 +747,7 @@ MySQL may remain running as its Windows service.
 
 ---
 
-# 16. Security/repository rules
+# 17. Security/repository rules
 
 Never store:
 - MySQL passwords
@@ -671,17 +767,19 @@ local MySQL data directory
 
 ---
 
-# 17. Definition of reproducibility success
+# 18. Definition of reproducibility success
 
 Another teammate should be able to independently demonstrate:
 
 - MySQL running
 - Redis running
-- DB Manager connected to Redis + MySQL
+- DB Manager connected to Redis + MySQL (3 channels)
 - ML Service connected to Redis
+- Alert Service connected to Redis (standalone test 6/6)
 - Backend `/health` works
+- pre-flight `PUBSUB NUMSUB` = 2 / 2 / 1
 - `/simulate` publishes five events
 - ML processes all five
-- MySQL contains five `network_event` rows
-- MySQL contains five `detections` rows
-- `EVT-002` traces through both tables using the same `event_id`
+- Alert Service raises four alerts
+- MySQL contains 5 `network_event`, 5 `detections`, 4 `alerts` rows
+- `EVT-002` traces through all three tables using the same `event_id`

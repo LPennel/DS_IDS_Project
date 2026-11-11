@@ -1,6 +1,9 @@
 # Distributed IDS Core Integration Runbook
 ## Exact commands for every future test run
 
+**Version:** 2026-11-10 (adds Alert Service + `security.alerts`)
+**Previous version:** 2026-11-03 (saved in `10_Testing\Integration_Test_Results\2026-11-03_Core_Integration\`)
+
 Use this file after the machine has already been set up once.
 
 ---
@@ -18,13 +21,56 @@ ML Service
       |
       v
 Redis detection.results
+      |--------------------> DB Manager -> DETECTIONS
+      v
+Alert Service (only if ATTACK)
       |
       v
-DB Manager -> DETECTIONS
+Redis security.alerts
+      |
+      v
+DB Manager -> ALERTS
       |
       v
 MySQL
 ```
+
+You need **5 terminal tabs**:
+
+- Control (all commands)
+- C: DB Manager
+- D: ML Service
+- A: Alert Service
+- E: Backend
+
+---
+
+# CLEAN SHUTDOWN (use this, not Ctrl+C)
+
+Services blocked on Redis often ignore Ctrl+C on Windows. Run this from the Control tab:
+
+```powershell
+Get-CimInstance Win32_Process |
+  Where-Object { $_.CommandLine -match "ml_service|db_manager_service|alert_service|uvicorn|spawn_main|redis-cli|Distributed_Network_IDS_Project" -and $_.ProcessId -ne $PID } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+
+docker restart ids-redis
+```
+
+Then close the old service tabs.
+
+Verify it is clean:
+
+```powershell
+docker exec ids-redis redis-cli PUBSUB NUMSUB network.events detection.results security.alerts
+```
+
+Expected: `0 / 0 / 0`. Port 8000 must be free.
+
+Also do this **before** a test run if anything was left running.
 
 ---
 
@@ -33,22 +79,9 @@ MySQL
 ## 1. Verify MySQL
 
 ```powershell
-Get-Service MySQL2610
+Get-Service MySQL2610        # Running
+Start-Service MySQL2610      # only if Stopped
 ```
-
-Expected:
-
-```text
-Running
-```
-
-If stopped:
-
-```powershell
-Start-Service MySQL2610
-```
-
----
 
 ## 2. Start Redis
 
@@ -56,54 +89,15 @@ Open Docker Desktop first.
 
 ```powershell
 docker start ids-redis
-docker ps
+docker exec ids-redis redis-cli PING     # PONG
 ```
 
-Expected:
-
-```text
-ids-redis
-127.0.0.1:6379->6379/tcp
-```
-
-Optional:
-
-```powershell
-docker exec -it ids-redis redis-cli PING
-```
-
-Expected:
-
-```text
-PONG
-```
-
----
-
-## 3. Start DB Manager
-
-Open a dedicated PowerShell window:
+## 3. Tab C: DB Manager
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
-```
-
-Set MySQL password for this window:
-
-```powershell
 $secure = Read-Host "Enter your MySQL root password" -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
-```
-
-Verify:
-
-```powershell
-if ($env:DB_PASSWORD) { "DB_PASSWORD is set" } else { "DB_PASSWORD is NOT set" }
-```
-
-Start:
-
-```powershell
 .\.venv\Scripts\python.exe src\db_manager_service.py
 ```
 
@@ -115,24 +109,14 @@ Connected to MySQL through SQLAlchemy.
 DB Manager listening on:
 - network.events
 - detection.results
+- security.alerts
 Press Ctrl+C to stop.
 ```
 
-Leave this window open.
-
----
-
-## 4. Start ML Service
-
-Open another PowerShell window:
+## 4. Tab D: ML Service
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\04_ML_Model"
-```
-
-Start:
-
-```powershell
 .\.venv\Scripts\python.exe src\ml_service.py
 ```
 
@@ -143,126 +127,91 @@ ML model loaded successfully.
 Expected features: 12
 Connected to Redis.
 Listening on 'network.events'...
-Press Ctrl+C to stop.
 ```
 
-Leave this window open.
+## 5. Tab A: Alert Service
 
----
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\07_Alert_Service"
+.\.venv\Scripts\python.exe src\alert_service.py
+```
 
-## 5. Start Backend
+Expected:
 
-Open another PowerShell window:
+```text
+Connected to Redis.
+Alert Service listening on 'detection.results'...
+Alerts will be published to 'security.alerts'.
+```
+
+## 6. Tab E: Backend
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\05_Backend_API"
-```
-
-Set MySQL password for this window:
-
-```powershell
-$secure = Read-Host "Enter your MySQL root password" -AsSecureString
-$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
-```
-
-Start:
-
-```powershell
 .\.venv\Scripts\python.exe -m uvicorn src.main:app --reload
 ```
 
-Expected:
-
-```text
-Uvicorn running on http://127.0.0.1:8000
-Application startup complete.
-```
-
-Leave this window open.
+Expected: `Application startup complete.`
 
 ---
 
-## 6. Backend health check
+# PRE-FLIGHT (mandatory before every /simulate)
 
-Open another PowerShell window:
+From the Control tab:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/health
+docker exec ids-redis redis-cli PUBSUB NUMSUB network.events detection.results security.alerts
 ```
 
-Expected:
+Required:
 
 ```text
-status  service
-ok      backend-api
+ok  backend-api
+network.events     2   (ML + DB Manager)
+detection.results  2   (Alert Service + DB Manager)
+security.alerts    1   (DB Manager)
+```
+
+| If you see | Meaning | Fix |
+|---|---|---|
+| `detection.results 1` | Alert Service not running | Start Tab A |
+| `detection.results 3` | duplicate Alert Service or leftover `redis-cli SUBSCRIBE` | Clean shutdown, restart |
+| `security.alerts 0` | DB Manager not running, or old code | Restart Tab C |
+| `network.events 1` | ML or DB Manager not running | Start the missing one |
+
+**Do not simulate until it reads 2 / 2 / 1.** Redis Pub/Sub does not store messages, so anything published while a subscriber is down is lost.
+
+Optional demo listener (makes `security.alerts` show 2):
+
+```powershell
+docker exec -it ids-redis redis-cli SUBSCRIBE security.alerts
 ```
 
 ---
 
-## 7. Optional live detection listener
-
-Useful during demos:
+# TRIGGER SIMULATION
 
 ```powershell
-docker exec -it ids-redis redis-cli SUBSCRIBE detection.results
-```
-
-Expected initial output:
-
-```text
-subscribe
-detection.results
-1
-```
-
-Leave it open.
-
----
-
-## 8. Trigger simulation
-
-Only after DB Manager and ML Service are listening:
-
-```powershell
+Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 Invoke-RestMethod -Method Post http://127.0.0.1:8000/simulate
 ```
 
-Expected:
-
-```text
-status          completed
-channel         network.events
-published_count 5
-events          EVT-001 ... EVT-005
-```
-
-Detections Read
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:8000/detections
-```
-
-Expected:
-```text
-status    detections
-------    ----------
-completed {@{detection_id=D-001; event_id=EVT-001; prediction=ATTACK; co...
-```
-
-
-Network Events Read
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:8000/detections
-```
-
-Expected:
-```text
-status    detections
-------    ----------
-completed {@{event_id=EVT-001; event_timestamp=2026-11-10T14:19:17}, @{e...
+Expected: `completed  network.events  5  {EVT-001 ... EVT-005}`
 
 ---
 
-## 9. Expected ML output
+# EXPECTED SERVICE OUTPUT
+
+| Tab | Expect |
+|---|---|
+| D: ML | 5× `DETECTION COMPLETE` |
+| A: Alert | 4× `SECURITY ALERT RAISED` (EVT-001, 002, 004, 005), each `Subscribers that received it: 1`; 1× `NO ALERT` (EVT-003) |
+| C: DB Manager | 5× `NETWORK EVENT STORED`, 5× `DETECTION STORED`, 4× `ALERT STORED`, 0× `DB MANAGER ERROR` |
+
+The first run shows `Action: INSERTED`. Repeat runs show `Action: UPDATED`. Both are valid.
+
+Expected ML results:
 
 ```text
 EVT-001  ATTACK  0.8200
@@ -274,171 +223,62 @@ EVT-005  ATTACK  0.6935
 
 ---
 
-## 10. Expected DB Manager output
-
-First successful run:
-
-```text
-Action: INSERTED
-```
-
-Repeated runs:
-
-```text
-Action: UPDATED
-```
-
-Both are valid.
-
-Look for:
-
-```text
-NETWORK EVENT STORED
-```
-
-and:
-
-```text
-DETECTION STORED
-```
-
----
-
 # VALIDATION
 
-## 11. Verify MySQL counts and detections
-
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS network_event_count FROM network_event; SELECT COUNT(*) AS detection_count FROM detections; SELECT COUNT(*) AS alert_count FROM alerts; SELECT event_id, prediction, confidence FROM detections ORDER BY event_id;"
+& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS events FROM network_event; SELECT COUNT(*) AS detections FROM detections; SELECT COUNT(*) AS alerts FROM alerts; SELECT n.event_id, d.prediction, d.confidence, d.detection_timestamp, a.alert_id, a.alert_timestamp, a.received_at AS alert_received_at FROM network_event n JOIN detections d ON d.event_id = n.event_id LEFT JOIN alerts a ON a.event_id = n.event_id ORDER BY n.event_id;"
 ```
 
 Expected:
 
 ```text
-network_event_count = 5
-detection_count = 5
+events 5 | detections 5 | alerts 4
+EVT-001  ATTACK  0.82    A-001
+EVT-002  ATTACK  1       A-002
+EVT-003  NORMAL  0.54    NULL
+EVT-004  ATTACK  1       A-004
+EVT-005  ATTACK  0.6935  A-005
 ```
 
-Expected rows:
+Check that all timestamps are later than the `Get-Date` time and that `detection_timestamp <= alert_timestamp <= alert_received_at`.
 
-```text
-EVT-001  ATTACK  0.82
-EVT-002  ATTACK  1
-EVT-003  NORMAL  0.54
-EVT-004  ATTACK  1
-EVT-005  ATTACK  0.6935
-```
-
----
-
-## 12. Trace EVT-002
-
-```powershell
-& "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT event_id, event_timestamp, received_at FROM network_event WHERE event_id='EVT-002'; SELECT event_id, prediction, confidence, detection_timestamp, received_at FROM detections WHERE event_id='EVT-002';"
-```
-
-Pass criteria:
-
-```text
-EVT-002 exists in network_event
-EVT-002 exists in detections
-prediction = ATTACK
-confidence = 1
-```
+Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Test_Result_v0.1.md`
 
 ---
 
 # TROUBLESHOOTING
 
-## DB_PASSWORD is not set
-
-If you see:
-
-```text
-RuntimeError: DB_PASSWORD environment variable is not set.
-```
-
-Run in the DB Manager PowerShell window:
-
-```powershell
-$secure = Read-Host "Enter your MySQL root password" -AsSecureString
-$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
-```
-
-Then restart DB Manager.
+| Symptom | Cause | Fix |
+|---|---|---|
+| alerts = 0, detections = 5 | Alert Service was not running at `/simulate` | Pre-flight check, start Tab A, simulate again |
+| Ctrl+C does nothing | service blocked waiting on Redis | Use CLEAN SHUTDOWN |
+| A service window stops printing | old console QuickEdit mode froze it after a click | Press Esc. Prevent it with `Set-ItemProperty HKCU:\Console QuickEdit 0`, or use Windows Terminal |
+| `DB_PASSWORD environment variable is not set` | new PowerShell window | Re-run the two `$secure` / `$env:DB_PASSWORD` lines in Tab C |
+| Docker unavailable | Docker Desktop not ready | Open Docker Desktop, wait, `docker start ids-redis` |
+| First event about 2 s slower than the rest | each service's first Redis connection (likely `localhost` tries IPv6 first) | Harmless. Later publishes reuse the connection |
 
 ---
 
-## Docker is unavailable
+# PASS CRITERIA
 
-1. Open Docker Desktop.
-2. Wait until the engine is ready.
-3. Run:
-
-```powershell
-docker ps
-docker start ids-redis
-```
-
----
-
-## Messages appear to be missing
-
-Redis Pub/Sub is transient.
-
-Always start these before `/simulate`:
-
-1. DB Manager
-2. ML Service
-
----
-
-## Need to identify a stuck Python service
-
-```powershell
-Get-CimInstance Win32_Process |
-Where-Object { $_.Name -eq "python.exe" -or $_.Name -eq "pythonw.exe" } |
-Select-Object ProcessId, CommandLine |
-Format-List
-```
-
-Identify the service from its command line before stopping anything.
+- [ ] Backend health = ok
+- [ ] Pre-flight NUMSUB = 2 / 2 / 1
+- [ ] `/simulate` reports 5 published
+- [ ] ML processes 5
+- [ ] Alert Service raises 4 alerts, 1 NO ALERT
+- [ ] DB Manager stores 5 / 5 / 4 with no errors
+- [ ] MySQL counts 5 / 5 / 4
+- [ ] EVT-002 traces NETWORK_EVENT → DETECTIONS → ALERTS (A-002)
+- [ ] EVT-003 has no alert
 
 ---
 
 # SHUTDOWN
 
-Stop:
-- Backend
-- ML Service
-- DB Manager
-- optional Redis listener
-
-with:
-
-```text
-Ctrl+C
-```
-
-Stop Redis:
+Use CLEAN SHUTDOWN at the top of this file, then:
 
 ```powershell
 docker stop ids-redis
 ```
 
 MySQL may remain running as a Windows service.
-
----
-
-# PASS CRITERIA
-
-A test run passes when all are true:
-
-- Backend health check = OK
-- `/simulate` reports 5 published events
-- ML processes all 5
-- DB Manager processes `network.events`
-- DB Manager processes `detection.results`
-- MySQL `network_event` count = 5
-- MySQL `detections` count = 5
-- `EVT-002` traces through both tables

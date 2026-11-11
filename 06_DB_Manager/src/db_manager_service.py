@@ -1,6 +1,3 @@
-## REDIS Message storage in MySQL Database
-## Authors: Saif and Lawson
-
 import json
 from datetime import datetime
 
@@ -36,7 +33,7 @@ print("Connected to Redis.")
 print("Connected to MySQL through SQLAlchemy.")
 
 
-# Subscribe to both channels
+# Subscribe to all three channels
 pubsub = redis_client.pubsub()
 pubsub.subscribe(
     NETWORK_CHANNEL,
@@ -164,7 +161,10 @@ def save_detection(data):
         session.close()
 
 
-def save_alerts(data):
+def save_alert(data):
+    # Same insert-or-update pattern as save_detection.
+    # ALERTS.event_id is UNIQUE and a foreign key to NETWORK_EVENT,
+    # so one alert per event and the event row must already exist.
     session = Session()
 
     try:
@@ -207,9 +207,8 @@ def save_alerts(data):
         session.commit()
 
         print()
-        print("12")
         print("ALERT STORED")
-        print("----------------")
+        print("------------")
         print(f"Event: {event_id}")
         print(f"Prediction: {data['prediction']}")
         print(f"Confidence: {data['confidence']}")
@@ -235,10 +234,12 @@ for message in pubsub.listen():
 
         if channel == NETWORK_CHANNEL:
             save_network_event(data)
+
         elif channel == DETECTION_CHANNEL:
             save_detection(data)
+
         elif channel == ALERT_CHANNEL:
-            save_alerts(data)
+            save_alert(data)
 
     except Exception as exc:
         print()
