@@ -1,13 +1,8 @@
 ## Process the Backend API communicates with to retrive data from the database
 ## Author - Lawson
 
-from SQLAlchemy_IDS_ConnectMySQL import engine
+from .SQLAlchemy_IDS_ConnectMySQL import engine
 from sqlalchemy import text
-from sqlalchemy.orm import sessionmaker
-
-Session = sessionmaker(bind=engine)
-session = Session()
-
 
 def get_detections():
     sql = text(
@@ -15,8 +10,7 @@ def get_detections():
     )
     with engine.connect() as connection:
         results = connection.execute(sql)
-        detections = results.all()
-    return detections
+    return [dict(row) for row in results.mappings().all()]
 
 def get_networkevents():
     sql = text(
@@ -24,8 +18,7 @@ def get_networkevents():
     )
     with engine.connect() as connection:
         results = connection.execute(sql)
-        networkevents = results.all()
-    return networkevents
+    return [dict(row) for row in results.mappings().all()]
 
 def get_alerts():
     sql = text(
@@ -33,5 +26,4 @@ def get_alerts():
     )
     with engine.connect() as connection:
         results = connection.execute(sql)
-        alerts = results.all()
-    return alerts
+    return [dict(row) for row in results.mappings().all()]

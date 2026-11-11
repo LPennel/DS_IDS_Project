@@ -154,6 +154,17 @@ cd "$env:OneDrive\Distributed_Network_IDS_Project\05_Backend_API"
 Expected: `Application startup complete.`
 
 ---
+## 7. Tab F: Data retrieveal API
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
+$secure = Read-Host "Enter your MySQL root password" -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
+```
+
+
+---
 
 # PRE-FLIGHT (mandatory before every /simulate)
 

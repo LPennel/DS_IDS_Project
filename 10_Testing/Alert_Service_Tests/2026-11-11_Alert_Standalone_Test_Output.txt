@@ -1,0 +1,27 @@
+ALERT SERVICE STANDALONE TEST
+=============================
+Run at: 2026-11-11T00:18:28
+Subscribers on detection.results: 7
+WARNING: more than one subscriber on detection.results.
+Stop ML-dependent services (DB Manager) for a clean standalone test.
+
+Published to detection.results:
+  ATTACK is forwarded                    {"event_id": "TST-901", "prediction": "ATTACK", "confidence"
+  NORMAL is not forwarded                {"event_id": "TST-902", "prediction": "NORMAL", "confidence"
+  Missing field is rejected              {"event_id": "TST-903", "prediction": "ATTACK", "timestamp":
+  Non-JSON is rejected                   this is not json
+  Service still alive after bad input    {"event_id": "TST-905", "prediction": "ATTACK", "confidence"
+
+Received on security.alerts:
+  {"event_id": "TST-901", "prediction": "ATTACK", "confidence": 0.93, "timestamp": "2026-11-11T00:18:30"}
+  {"event_id": "TST-905", "prediction": "ATTACK", "confidence": 1.0, "timestamp": "2026-11-11T00:18:32"}
+
+Checks:
+  [PASS] Exactly 2 alerts received (TST-901, TST-905)
+  [PASS] NORMAL event TST-902 produced no alert
+  [PASS] Malformed event TST-903 produced no alert
+  [PASS] Alert has exactly the 4 contract fields
+  [PASS] event_id / prediction / confidence copied unchanged
+  [PASS] Alert timestamp is ISO format (DB Manager can parse it)
+
+RESULT: PASS (6/6 checks)
