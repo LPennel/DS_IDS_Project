@@ -131,7 +131,7 @@ def retrieve_detections():
 @app.get("/alerts")
 def retrieve_alerts():
     response = requests.get(
-        f"{DB_MANAGER_URL}/detections",
+        f"{DB_MANAGER_URL}/alerts",
         timeout=5
     )
         
