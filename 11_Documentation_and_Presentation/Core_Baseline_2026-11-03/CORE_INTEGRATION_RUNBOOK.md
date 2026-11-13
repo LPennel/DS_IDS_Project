@@ -155,12 +155,23 @@ Expected: `Application startup complete.`
 
 ---
 
+## 7. Tab F: Data retrieveal API
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
+$secure = Read-Host "Enter your MySQL root password" -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
+```
+---
+
 # PRE-FLIGHT (mandatory before every /simulate)
 
 From the Control tab:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod http://127.0.0.1:8001/health
 docker exec ids-redis redis-cli PUBSUB NUMSUB network.events detection.results security.alerts
 ```
 
@@ -198,6 +209,31 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/simulate
 ```
 
 Expected: `completed  network.events  5  {EVT-001 ... EVT-005}`
+
+---
+
+---
+
+# READ FROM DATABASE (ONLY AFTER SIMULATION IS RAN)
+
+Read Alerts
+```powershell
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/alerts
+```
+Expected:
+status    alerts
+------    ----------
+completed {@{alert_id=A-001; event_id=EVT-001; confidence=0.82; prediction=ATTACK; alert_timestamp=2026-11-13T12:19:...
+
+Can also be run for network events using:
+```powershell
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/network_events
+```
+
+Can also be run for detections using:
+```powershell
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/detections
+```
 
 ---
 

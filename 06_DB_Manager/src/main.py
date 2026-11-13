@@ -19,7 +19,7 @@ def retrieve_networkevents():
 
     return{
         "status": "completed",
-        "detections": networkevents
+        "events": networkevents
     }
 
 @app.get("/detections")
@@ -37,5 +37,5 @@ def retrieve_alerts():
 
     return{
         "status": "completed",
-        "detections": alerts
+        "alerts": alerts
     }

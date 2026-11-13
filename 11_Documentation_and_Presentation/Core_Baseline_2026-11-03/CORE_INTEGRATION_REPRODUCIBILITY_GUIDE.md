@@ -557,6 +557,32 @@ RESULT: PASS (6/6 checks)
 ```
 
 ---
+# 11. DB Reader Setup
+Navigate:
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
+```
+
+Start:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
+```
+
+Health test:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8001/health
+```
+
+Expected:
+
+```text
+status = ok
+service = dbmanager-api
+```
+---
 
 # 11. Redis contracts
 
