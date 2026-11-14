@@ -2,18 +2,17 @@ import csv
 import json
 from datetime import datetime
 from pathlib import Path
-import requests
 
 import redis
 from fastapi import FastAPI, HTTPException
+
+from . import db_client
 
 
 app = FastAPI(
     title="Distributed IDS Backend",
     version="0.2"
 )
-
-DB_MANAGER_URL = "http://localhost:8001"
 
 CHANNEL = "network.events"
 
@@ -55,6 +54,12 @@ def health_check():
         "status": "ok",
         "service": "backend-api"
     }
+
+
+@app.get("/circuit-breaker/status")
+def circuit_breaker_status():
+    # Shows the Backend -> DB Manager circuit state (for demo and testing)
+    return db_client.breaker_status()
 
 
 @app.post("/simulate")
@@ -105,36 +110,19 @@ def simulate_events():
             "events": published_events
         }
 
+# Read routes: Backend -> REST -> DB Manager API (8001) -> MySQL.
+# The Backend never queries MySQL directly.
+
 @app.get("/network_events")
 def retrieve_networkevents():
-    response = requests.get(
-        f"{DB_MANAGER_URL}/network_events",
-        timeout=5
-    )
+    return db_client.get_from_db_manager("/network_events")
 
-    response.raise_for_status()
-
-    return response.json()
 
 @app.get("/detections")
 def retrieve_detections():
-    response = requests.get(
-        f"{DB_MANAGER_URL}/detections",
-        timeout=5
-    )
-    
-    response.raise_for_status()
-    
-    return response.json()
+    return db_client.get_from_db_manager("/detections")
 
 
 @app.get("/alerts")
 def retrieve_alerts():
-    response = requests.get(
-        f"{DB_MANAGER_URL}/alerts",
-        timeout=5
-    )
-        
-    response.raise_for_status()
-        
-    return response.json()
+    return db_client.get_from_db_manager("/alerts")
