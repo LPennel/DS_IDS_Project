@@ -1,5 +1,5 @@
 SQLAlchemy==2.1.6
-mysql==0.0.3
 PyMySQL==1.2.3
+redis==8.1.0
 fastapi==0.162.4
 uvicorn==0.54.0
