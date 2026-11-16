@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import React from 'react';
 import {
   Activity, AlertTriangle, Bell, CheckCircle2, ChevronDown, CircleHelp,
   Command, Cpu, LayoutDashboard, LogOut, Menu, Network, Play, Radio,
