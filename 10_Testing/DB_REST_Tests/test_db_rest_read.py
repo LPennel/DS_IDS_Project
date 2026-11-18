@@ -4,6 +4,7 @@
 ## Needs: MySQL holding a completed /simulate run (5 events, 5 detections,
 ## 4 alerts), DB Manager API on 8001, Backend on 8000.
 ## Run with the Backend venv (it already has `requests`).
+## Since 2026-11-17 (JWT) it logs in first; Backend reads send the token.
 
 import sys
 from datetime import datetime
@@ -34,6 +35,30 @@ lines = []
 results = []
 
 
+# ---------- Login (JWT) ----------
+# Backend routes need a token since 2026-11-17. The password is asked
+# hidden (or read from IDS_TEST_USERNAME / IDS_TEST_PASSWORD) and never saved.
+import getpass
+import os
+
+
+def get_token():
+    username = os.getenv("IDS_TEST_USERNAME") or input("Login username: ").strip()
+    password = os.getenv("IDS_TEST_PASSWORD") or getpass.getpass("Login password (hidden): ")
+    response = requests.post(
+        "http://127.0.0.1:8000/auth/login",
+        json={"username": username, "password": password},
+        timeout=10,
+    )
+    if response.status_code != 200:
+        print(f"LOGIN FAILED: HTTP {response.status_code} {response.text}")
+        sys.exit(1)
+    return response.json()["access_token"]
+
+
+AUTH_HEADERS = {"Authorization": f"Bearer {get_token()}"}
+
+
 def log(text=""):
     print(text)
     lines.append(text)
@@ -46,7 +71,8 @@ def check(name, passed, detail=""):
 
 
 def get(base, path):
-    response = requests.get(f"{base}{path}", timeout=TIMEOUT)
+    headers = AUTH_HEADERS if base == BACKEND else {}
+    response = requests.get(f"{base}{path}", headers=headers, timeout=TIMEOUT)
     response.raise_for_status()
     return response.json()
 

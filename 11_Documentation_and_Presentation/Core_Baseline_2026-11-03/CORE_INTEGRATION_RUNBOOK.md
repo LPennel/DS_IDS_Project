@@ -1,8 +1,10 @@
 # Distributed IDS Core Integration Runbook
 ## Exact commands for every future test run
 
-**Version:** 2026-11-10 (adds Alert Service + `security.alerts`)
-**Previous version:** 2026-11-03 (saved in `10_Testing\Integration_Test_Results\2026-11-03_Core_Integration\`)
+**Version:** 2026-11-17 (adds JWT login: every Backend route except /health and /circuit-breaker/status needs a token)
+**Earlier 2026-11-13:** Circuit Breaker on Backend -> DB Manager REST
+**Also 2026-11-13:** DB Manager REST read API on port 8001 + Backend read routes
+**Earlier versions:** 2026-11-10 (Alert Service), 2026-11-03 (core)
 
 Use this file after the machine has already been set up once.
 
@@ -33,15 +35,19 @@ DB Manager -> ALERTS
       |
       v
 MySQL
+      |
+      v
+DB Manager REST API (8001)  <--REST + Circuit Breaker--  Backend (8000)  <--  Dashboard (later)
 ```
 
-You need **5 terminal tabs**:
+You need **6 terminal tabs** (all PowerShell: the prompt must start with `PS`):
 
 - Control (all commands)
 - C: DB Manager
 - D: ML Service
 - A: Alert Service
-- E: Backend
+- E: Backend (8000)
+- F: DB Manager REST API (8001)
 
 ---
 
@@ -54,7 +60,7 @@ Get-CimInstance Win32_Process |
   Where-Object { $_.CommandLine -match "ml_service|db_manager_service|alert_service|uvicorn|spawn_main|redis-cli|Distributed_Network_IDS_Project" -and $_.ProcessId -ne $PID } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue |
+Get-NetTCPConnection -LocalPort 8000,8001 -State Listen -ErrorAction SilentlyContinue |
   ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 
 docker restart ids-redis
@@ -68,7 +74,11 @@ Verify it is clean:
 docker exec ids-redis redis-cli PUBSUB NUMSUB network.events detection.results security.alerts
 ```
 
-Expected: `0 / 0 / 0`. Port 8000 must be free.
+Expected: `0 / 0 / 0`. Ports 8000 and 8001 must be free:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8000,8001 -State Listen -ErrorAction SilentlyContinue   # prints nothing
+```
 
 Also do this **before** a test run if anything was left running.
 
@@ -148,14 +158,17 @@ Alerts will be published to 'security.alerts'.
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\05_Backend_API"
+$env:JWT_SECRET = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})
 .\.venv\Scripts\python.exe -m uvicorn src.main:app --reload
 ```
 
 Expected: `Application startup complete.`
 
+`JWT_SECRET` is a random secret for this session only (never saved to a file). If it is missing the Backend refuses to start. Restarting the Backend creates a new secret, so everyone must log in again.
+
 ---
 
-## 7. Tab F: Data retrieveal API
+## 7. Tab F: DB Manager REST API (port 8001)
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
@@ -163,6 +176,23 @@ $secure = Read-Host "Enter your MySQL root password" -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
 .\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
 ```
+
+Expected: `Uvicorn running on http://127.0.0.1:8001` … `Application startup complete.`
+
+Start it from inside `06_DB_Manager` exactly as shown. `src.main:app` uses package-relative imports and fails if started any other way.
+
+---
+
+# ONE-TIME: create a login user
+
+Only needed once per database (passwords are stored as bcrypt hashes). In a tab with `DB_PASSWORD` set, from `06_DB_Manager`:
+
+```powershell
+.\.venv\Scripts\python.exe src\create_user.py
+```
+
+Enter a username and a password of 8+ characters (input is hidden). Running it again for the same user offers a password reset.
+
 ---
 
 # PRE-FLIGHT (mandatory before every /simulate)
@@ -172,6 +202,7 @@ From the Control tab:
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/health
 Invoke-RestMethod http://127.0.0.1:8001/health
+Invoke-RestMethod http://127.0.0.1:8000/circuit-breaker/status      # state = CLOSED
 docker exec ids-redis redis-cli PUBSUB NUMSUB network.events detection.results security.alerts
 ```
 
@@ -179,6 +210,7 @@ Required:
 
 ```text
 ok  backend-api
+ok  dbmanager-api
 network.events     2   (ML + DB Manager)
 detection.results  2   (Alert Service + DB Manager)
 security.alerts    1   (DB Manager)
@@ -201,11 +233,25 @@ docker exec -it ids-redis redis-cli SUBSCRIBE security.alerts
 
 ---
 
+# LOG IN (once per Backend start; token valid 60 min)
+
+```powershell
+$pw = Read-Host "Login password" -AsSecureString
+$body = @{ username = "Saif"; password = [System.Net.NetworkCredential]::new("", $pw).Password } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/login -ContentType "application/json" -Body $body
+Remove-Variable body, pw
+$H = @{ Authorization = "Bearer $($login.access_token)" }
+```
+
+Use your own username. Every command below passes `-Headers $H`.
+
+---
+
 # TRIGGER SIMULATION
 
 ```powershell
 Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-Invoke-RestMethod -Method Post http://127.0.0.1:8000/simulate
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/simulate -Headers $H
 ```
 
 Expected: `completed  network.events  5  {EVT-001 ... EVT-005}`
@@ -214,11 +260,33 @@ Expected: `completed  network.events  5  {EVT-001 ... EVT-005}`
 
 ---
 
-# READ FROM DATABASE (ONLY AFTER SIMULATION IS RAN)
+# READ FROM DATABASE THROUGH THE BACKEND (after /simulate)
+
+Path: Backend (8000) -> REST -> DB Manager API (8001) -> MySQL. The Backend never queries MySQL directly.
+
+Quick counts (expect 5 / 5 / 4):
+```powershell
+"events:     " + (Invoke-RestMethod http://127.0.0.1:8000/network_events -Headers $H).events.Count
+"detections: " + (Invoke-RestMethod http://127.0.0.1:8000/detections -Headers $H).detections.Count
+"alerts:     " + (Invoke-RestMethod http://127.0.0.1:8000/alerts -Headers $H).alerts.Count
+```
+
+Automated test (12 checks, saves evidence):
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project"
+.\05_Backend_API\.venv\Scripts\python.exe 10_Testing\DB_REST_Tests\test_db_rest_read.py
+```
+Expected: `RESULT: PASS (12/12 checks)`. The test asks for your login username and password first.
+
+JWT test (14 checks):
+```powershell
+.\05_Backend_API\.venv\Scripts\python.exe 10_Testing\JWT_Tests\test_jwt_auth.py
+```
+Expected: `RESULT: PASS (14/14 checks)`
 
 Read Alerts
 ```powershell
-Invoke-RestMethod -Method Get http://127.0.0.1:8000/alerts
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/alerts -Headers $H
 ```
 Expected:
 status    alerts
@@ -227,13 +295,23 @@ completed {@{alert_id=A-001; event_id=EVT-001; confidence=0.82; prediction=ATTAC
 
 Can also be run for network events using:
 ```powershell
-Invoke-RestMethod -Method Get http://127.0.0.1:8000/network_events
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/network_events -Headers $H
 ```
 
 Can also be run for detections using:
 ```powershell
-Invoke-RestMethod -Method Get http://127.0.0.1:8000/detections
+Invoke-RestMethod -Method Get http://127.0.0.1:8000/detections -Headers $H
 ```
+
+---
+
+# CIRCUIT BREAKER DEMO (optional, ~1 min)
+
+```powershell
+.\05_Backend_API\.venv\Scripts\python.exe 10_Testing\Circuit_Breaker_Tests\test_circuit_breaker.py
+```
+Follow the prompts: stop Tab F with Ctrl+C (leave it stopped), then restart it only when asked.
+Expected: `RESULT: PASS (11/11 checks)`. Tab E prints `CIRCUIT BREAKER [db-manager]: CLOSED -> OPEN -> HALF_OPEN -> CLOSED`.
 
 ---
 
@@ -291,6 +369,15 @@ Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Tes
 | A service window stops printing | old console QuickEdit mode froze it after a click | Press Esc. Prevent it with `Set-ItemProperty HKCU:\Console QuickEdit 0`, or use Windows Terminal |
 | `DB_PASSWORD environment variable is not set` | new PowerShell window | Re-run the two `$secure` / `$env:DB_PASSWORD` lines in Tab C |
 | Docker unavailable | Docker Desktop not ready | Open Docker Desktop, wait, `docker start ids-redis` |
+| Backend `/alerts` etc. -> HTTP 503 "DB Manager unavailable (ConnectionError)" | DB Manager API (Tab F, 8001) is down | Start Tab F |
+| HTTP 401 "Not authenticated" | no token sent, or the Backend was restarted (new secret) | Log in again (LOG IN section) and pass `-Headers $H` |
+| HTTP 401 "Token expired, please log in again" | token older than 60 min | Log in again |
+| Backend does not start: `JWT_SECRET environment variable is not set` | secret line skipped in Tab E | Run the `$env:JWT_SECRET = ...` line, start again |
+| Login -> HTTP 503 | DB Manager API (Tab F) down: login reads the user through it | Start Tab F |
+| mysql `-e` with `"Test"` -> "Unknown column" | this MySQL treats double quotes as identifiers | In PowerShell single-quoted SQL, write text values as `''Test''` |
+| Backend -> HTTP 503 "circuit OPEN, retry in N s" | Circuit Breaker opened after 3 failures | Start Tab F; the breaker closes by itself within 15 s (one trial call) |
+| `ModuleNotFoundError: fastapi` (DB API) or `requests` (Backend) | package missing in that component's `.venv` | `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` in that folder |
+| Commands print "is not recognized as an internal or external command" | tab is Command Prompt, not PowerShell | Type `powershell`, or open a Windows PowerShell tab |
 | First event about 2 s slower than the rest | each service's first Redis connection (likely `localhost` tries IPv6 first) | Harmless. Later publishes reuse the connection |
 
 ---
@@ -298,6 +385,7 @@ Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Tes
 # PASS CRITERIA
 
 - [ ] Backend health = ok
+- [ ] DB Manager API health = ok
 - [ ] Pre-flight NUMSUB = 2 / 2 / 1
 - [ ] `/simulate` reports 5 published
 - [ ] ML processes 5
@@ -306,6 +394,9 @@ Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Tes
 - [ ] MySQL counts 5 / 5 / 4
 - [ ] EVT-002 traces NETWORK_EVENT → DETECTIONS → ALERTS (A-002)
 - [ ] EVT-003 has no alert
+- [ ] Backend read routes return 5 / 5 / 4 (REST test 12/12)
+- [ ] Circuit breaker status = CLOSED
+- [ ] JWT test 14/14 (no token -> 401, valid login -> token, token -> 200)
 
 ---
 

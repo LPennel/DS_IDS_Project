@@ -1,0 +1,31 @@
+JWT AUTHENTICATION TEST
+=======================
+Run at: 2026-11-17T16:02:19
+User:   Saif
+
+1. Without a token
+  [PASS] /health is public  (HTTP 200)
+  [PASS] GET /alerts without token -> 401  (HTTP 401)
+  [PASS] GET /detections without token -> 401  (HTTP 401)
+  [PASS] GET /network_events without token -> 401  (HTTP 401)
+  [PASS] GET /auth/me without token -> 401  (HTTP 401)
+  [PASS] POST /simulate without token -> 401  (HTTP 401)
+
+2. Invalid logins
+  [PASS] Wrong password -> 401  (Invalid username or password)
+  [PASS] Unknown user -> 401 (same message)  (Invalid username or password)
+
+3. Valid login
+  [PASS] Correct password -> 200 + JWT  (HTTP 200, token_type=bearer)
+  [PASS] Token holds user + expiry (60 min)  (sub=Saif, user_id=U-001, lifetime=3600 s)
+  token (first 20 chars): eyJhbGciOiJIUzI1NiIs...
+
+4. With a valid token
+  [PASS] /auth/me returns the logged-in user  ({'username': 'Saif', 'user_id': 'U-001'})
+  [PASS] GET /alerts with token -> 200  (4 alerts)
+
+5. Forged / broken tokens
+  [PASS] Tampered signature -> 401  (HTTP 401)
+  [PASS] Garbage token -> 401  (HTTP 401)
+
+RESULT: PASS (14/14 checks)

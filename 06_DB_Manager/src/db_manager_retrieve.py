@@ -21,20 +21,19 @@ class BaseRepository(ABC, Generic[T]):
 
     def get_all(self) -> List[T]:
         sql = (f"SELECT * FROM {self.table_name}")
-        with engine.connect() as connection:
+        with self.engine.connect() as connection:   # REVIEW (Saif): was "engine"; use the injected engine
             results = connection.execute(text(sql))
             return [dict(row) for row in results.mappings().all()]
 
-"""
-    def get_id(self, record_id: VARCHAR) -> Optional[T]:
+    # REVIEW (Saif): get_id restored inside the class. It was commented out but
+    # get_detections/get_alerts/get_networkevents still call it (AttributeError).
+    # Also fixed the parameter name mismatch (:record_id vs {"id": ...}).
+    def get_id(self, record_id: str) -> Optional[T]:
         sql = (f"SELECT * FROM {self.table_name} WHERE event_id = :record_id")
-        with engine.connect() as connection:
-                results = connection.execute(text(sql), {"id": record_id}).mappings().first()
-                if results:
-                    return dict(results)
-                else:
-                    return None
-"""
+        with self.engine.connect() as connection:
+            result = connection.execute(text(sql), {"record_id": record_id}).mappings().first()
+            return dict(result) if result else None
+
 
 
 class DetectionsRepository(BaseRepository[dict]):
@@ -51,6 +50,24 @@ class NetworkEventsRepository(BaseRepository[dict]):
     @property
     def table_name(self) -> str:
         return "NETWORK_EVENT"
+
+# ADDED (Saif, for JWT login - Lawson to review)
+class UsersRepository(BaseRepository[dict]):
+    @property
+    def table_name(self) -> str:
+        return "USERS"
+
+    def get_by_username(self, username: str) -> Optional[dict]:
+        # Column names in USERS contain spaces ("User Name", "Password");
+        # they are mapped to clean JSON names here so no other service
+        # depends on that quirk.
+        sql = (
+            "SELECT user_id, `User Name` AS user_name, `Password` AS password_hash "
+            f"FROM {self.table_name} WHERE `User Name` = :username"
+        )
+        with self.engine.connect() as connection:
+            result = connection.execute(text(sql), {"username": username}).mappings().first()
+            return dict(result) if result else None
 
 detectionsRepo = DetectionsRepository(engine)                  
 def get_detections(id: VARCHAR | None=None):
@@ -72,3 +89,8 @@ def get_alerts(id: VARCHAR | None=None):
         return alertsRepo.get_id(id)
     else:
         return alertsRepo.get_all()
+
+# ADDED (Saif, for JWT login - Lawson to review)
+usersRepo = UsersRepository(engine)
+def get_user(username: str):
+    return usersRepo.get_by_username(username)

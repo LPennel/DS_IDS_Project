@@ -2,7 +2,7 @@
 ## Core Integration Reproducibility Guide
 
 **Project:** CS512A Distributed Network Intrusion Detection and Alerting System  
-**Baseline date:** 2026-11-03 · **Updated:** 2026-11-10 (Alert Service + `security.alerts` persistence)  
+**Baseline date:** 2026-11-03 · **Updated:** 2026-11-17 (JWT login + users endpoint; earlier: REST read API, Circuit Breaker)  
 **Purpose:** Allow another team member to reproduce the working core integration on a Windows machine.
 
 ---
@@ -34,6 +34,9 @@ Redis Pub/Sub
       |
       v
 DB Manager -> ALERTS -> MySQL
+                              |
+Backend (8000) --REST + Circuit Breaker--> DB Manager REST API (8001) --> MySQL   (reads)
+Dashboard/user --JWT--> Backend (8000)   (all routes except /health need a token)
 ```
 
 Five demo events (`EVT-001` through `EVT-005`) were published, classified, persisted, and alerted on.
@@ -61,6 +64,9 @@ EVT-005  ATTACK  0.6935  A-005
 Milestone records:
 - `CORE_INTEGRATION_TEST_RESULT_2026-11-03.md` (events + detections)
 - `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Test_Result_v0.1.md` (alerts)
+- `10_Testing\DB_REST_Tests\2026-11-13_DB_REST_Read_Test_Result_v0.1.md` (REST reads)
+- `10_Testing\Circuit_Breaker_Tests\2026-11-13_Circuit_Breaker_Test_Result_v0.1.md` (Circuit Breaker)
+- `10_Testing\JWT_Tests\2026-11-17_JWT_Test_Result_v0.1.md` (JWT)
 
 ---
 
@@ -142,6 +148,9 @@ True
 
 ```text
 05_Backend_API\src\main.py
+05_Backend_API\src\db_client.py              (single Backend -> DB Manager call point)
+05_Backend_API\src\circuit_breaker.py        (CLOSED / OPEN / HALF_OPEN)
+05_Backend_API\src\auth.py                   (bcrypt check, JWT create/verify)
 05_Backend_API\requirements.txt
 05_Backend_API\README_Backend.txt
 ```
@@ -149,16 +158,29 @@ True
 Current endpoints:
 
 ```text
-GET  /health
-POST /simulate
+GET  /health                 (public)
+POST /auth/login             (public: returns a JWT)
+GET  /auth/me                (token)
+POST /simulate               (token)
+GET  /network_events   (proxied to DB Manager API)
+GET  /detections       (proxied to DB Manager API)
+GET  /alerts           (proxied to DB Manager API)
+GET  /circuit-breaker/status (public)
 ```
+
+Read routes and /simulate need `Authorization: Bearer <token>`.
+
+All three read routes go through `db_client.get_from_db_manager()`, protected by the Circuit Breaker (3 failures -> OPEN, 15 s -> one trial call).
 
 ## DB Manager
 
 ```text
 06_DB_Manager\src\SQLAlchemy_IDS_ConnectMySQL.py
 06_DB_Manager\src\SQLAlchemy_IDS_CreateTables.py
-06_DB_Manager\src\db_manager_service.py          (subscribes to all 3 channels since 2026-11-10)
+06_DB_Manager\src\db_manager_service.py          (Redis subscriber, all 3 channels; writes)
+06_DB_Manager\src\main.py                        (REST read API, port 8001)
+06_DB_Manager\src\db_manager_retrieve.py         (Repository classes, incl. UsersRepository)
+06_DB_Manager\src\create_user.py                (creates a login user with a bcrypt hash)
 06_DB_Manager\tests\SQLAlchemy_IDS_Test.py
 06_DB_Manager\database_design\IDS_ERD.png
 06_DB_Manager\README_DB_Manager.txt
@@ -182,6 +204,12 @@ POST /simulate
 09_Integration_and_Deployment\2026-11-10_Alert_Service_Integration_Guide_v0.1.md
 10_Testing\Alert_Service_Tests\test_alert_service_standalone.py
 10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Test_Result_v0.1.md
+10_Testing\DB_REST_Tests\test_db_rest_read.py
+10_Testing\DB_REST_Tests\2026-11-13_DB_REST_Read_Test_Result_v0.1.md
+10_Testing\Circuit_Breaker_Tests\test_circuit_breaker.py
+10_Testing\Circuit_Breaker_Tests\2026-11-13_Circuit_Breaker_Test_Result_v0.1.md
+10_Testing\JWT_Tests\test_jwt_auth.py
+10_Testing\JWT_Tests\2026-11-17_JWT_Test_Result_v0.1.md
 ```
 
 ---
@@ -309,7 +337,14 @@ python -m venv .venv
 Install runtime dependencies:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install SQLAlchemy==2.1.6 PyMySQL==1.2.3 redis==8.1.0
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+`requirements.txt` (since 2026-11-17): `SQLAlchemy==2.1.6, PyMySQL==1.2.3, redis==8.1.0, fastapi==0.162.4, uvicorn==0.54.0, bcrypt==5.0.0`.
+The same `.venv` runs both the Redis subscriber and the REST API.
+
+```powershell
+.\.venv\Scripts\python.exe -c "import fastapi, uvicorn, redis, sqlalchemy, pymysql; print('ok')"
 ```
 
 ## Set MySQL password for the current PowerShell session
@@ -490,6 +525,14 @@ Install:
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+`requirements.txt` includes `requests==2.34.2` (calls to the DB Manager API), `PyJWT==2.15.1` and `bcrypt==5.0.0` (login).
+
+Start with a per-session secret (never saved to a file):
+
+```powershell
+$env:JWT_SECRET = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})
+```
+
 Start:
 
 ```powershell
@@ -557,14 +600,20 @@ RESULT: PASS (6/6 checks)
 ```
 
 ---
-# 11. DB Reader Setup
-Navigate:
+
+# 11. DB Manager REST API setup (port 8001)
+
+Uses the DB Manager `.venv` from section 7 (no new environment).
+
+Navigate and set the password (needed in every new tab):
 
 ```powershell
 cd "$env:OneDrive\Distributed_Network_IDS_Project\06_DB_Manager"
+$secure = Read-Host "Enter your MySQL root password" -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
 ```
 
-Start:
+Start (must be run from inside `06_DB_Manager`):
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
@@ -582,9 +631,27 @@ Expected:
 status = ok
 service = dbmanager-api
 ```
+
+Endpoints: `GET /health`, `/network_events`, `/detections`, `/alerts`, `/users/{username}` (internal: used only by Backend login).
+
+Create a login user (once per database, `DB_PASSWORD` set):
+
+```powershell
+.\.venv\Scripts\python.exe src\create_user.py
+``` Contract: `2026-11-11_DB_Manager_REST_Contract` (v0.2, as implemented).
+
+Test (needs MySQL data, DB API on 8001, Backend on 8000):
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project"
+.\05_Backend_API\.venv\Scripts\python.exe 10_Testing\DB_REST_Tests\test_db_rest_read.py
+```
+
+Expected: `RESULT: PASS (12/12 checks)`
+
 ---
 
-# 11. Redis contracts
+# 12. Redis contracts
 
 ## `network.events`
 
@@ -661,9 +728,9 @@ Payload shape (same four fields; `timestamp` = time the alert was raised):
 
 ---
 
-# 12. Integration issues already resolved
+# 13. Integration issues already resolved
 
-## 12.1 `model_version` mismatch (2026-11-03)
+## 13.1 `model_version` mismatch (2026-11-03)
 
 The first detection persistence attempt failed with:
 
@@ -681,7 +748,7 @@ Resolution:
 
 This is useful evidence of a real interface/schema mismatch discovered during independent module integration.
 
-## 12.2 Alerts = 0 while detections = 5 (2026-11-10)
+## 13.2 Alerts = 0 while detections = 5 (2026-11-10)
 
 Cause:
 - the Alert Service process had been stopped before `/simulate`
@@ -693,9 +760,37 @@ Resolution:
 
 This is useful evidence of Pub/Sub's at-most-once delivery (consistency-model discussion).
 
+## 13.3 REST code never run on the integration machine (2026-11-13)
+
+Cause:
+- the DB Manager `.venv` had no `fastapi`/`uvicorn` and the Backend `.venv` had no `requests`
+- `06_DB_Manager\requirements.txt` listed an unused `mysql==0.0.3` package and was missing `redis==8.1.0`
+
+Resolution:
+- installed the missing packages; corrected `requirements.txt`
+- every component's dependencies are now checked with an import one-liner before first run
+
+## 13.5 Plain-text test user in USERS (2026-11-17)
+
+Cause:
+- `SQLAlchemy_IDS_Test.py` inserts user `Test` with a plain-text password, which violates the "passwords stored as hashes" requirement
+
+Resolution:
+- deleted the row; login users are created only with `create_user.py` (bcrypt)
+- do not run `SQLAlchemy_IDS_Test.py` against the demo database (or change it to clean up after itself)
+
+## 13.4 Every Backend read took ~2 s (2026-11-13)
+
+Cause:
+- `DB_MANAGER_URL = "http://localhost:8001"`. On Windows `localhost` is tried on IPv6 (::1) first; uvicorn listens only on IPv4, so each call waited ~2 s for the IPv6 attempt to fail
+
+Resolution:
+- `DB_MANAGER_URL = "http://127.0.0.1:8001"` in `db_client.py`. Measured 2.02 s -> 0.02 s per read
+- Other services still use `localhost` for Redis; there it costs ~2 s only on the first connection, so it was left unchanged
+
 ---
 
-# 13. Repeated test behavior
+# 14. Repeated test behavior
 
 The DB Manager checks existing records by `event_id`.
 
@@ -715,7 +810,7 @@ Both are expected. This applies to NETWORK_EVENT, DETECTIONS and ALERTS.
 
 ---
 
-# 14. Direct persistence verification
+# 15. Direct persistence verification
 
 ```powershell
 & "C:\Program Files\MySQL\MySQL Server 26.10\bin\mysql.exe" -u root -p -e "USE ds_ids_project; SELECT COUNT(*) AS events FROM network_event; SELECT COUNT(*) AS detections FROM detections; SELECT COUNT(*) AS alerts FROM alerts; SELECT n.event_id, d.prediction, d.confidence, d.detection_timestamp, a.alert_id, a.alert_timestamp, a.received_at AS alert_received_at FROM network_event n JOIN detections d ON d.event_id = n.event_id LEFT JOIN alerts a ON a.event_id = n.event_id ORDER BY n.event_id;"
@@ -740,15 +835,10 @@ Expected:
 
 ---
 
-# 15. Not yet implemented
+# 16. Not yet implemented
 
 This baseline does not yet include:
 
-- DB Manager REST read API
-- Repository Pattern refactor in DB Manager
-- Backend -> DB Manager REST integration
-- Circuit Breaker
-- JWT authentication
 - React dashboard
 - Docker Compose
 - final full-system test
@@ -756,11 +846,11 @@ This baseline does not yet include:
 
 ---
 
-# 16. Shutdown
+# 17. Shutdown
 
 Ctrl+C is often ignored by services blocked on Redis. Use the CLEAN SHUTDOWN block in `CORE_INTEGRATION_RUNBOOK.md`:
 - force-stop IDS processes
-- free port 8000
+- free ports 8000 and 8001
 - run `docker restart ids-redis`
 
 Stop Redis:
@@ -773,7 +863,7 @@ MySQL may remain running as its Windows service.
 
 ---
 
-# 17. Security/repository rules
+# 18. Security/repository rules
 
 Never store:
 - MySQL passwords
@@ -793,7 +883,7 @@ local MySQL data directory
 
 ---
 
-# 18. Definition of reproducibility success
+# 19. Definition of reproducibility success
 
 Another teammate should be able to independently demonstrate:
 
@@ -809,3 +899,7 @@ Another teammate should be able to independently demonstrate:
 - Alert Service raises four alerts
 - MySQL contains 5 `network_event`, 5 `detections`, 4 `alerts` rows
 - `EVT-002` traces through all three tables using the same `event_id`
+- DB Manager API `/health` works on 8001
+- Backend `/network_events`, `/detections`, `/alerts` return 5 / 5 / 4 (REST test 12/12)
+- Circuit Breaker test 11/11 (opens after 3 failures, fast-fails, recovers)
+- JWT test 14/14; full flow with login: `/simulate` with token -> fresh alerts read back with token

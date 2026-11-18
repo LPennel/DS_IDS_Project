@@ -2,6 +2,7 @@
 ##
 ## Needs: Backend on 8000 (with circuit_breaker.py), DB Manager API on 8001,
 ## MySQL with data. Run with the Backend venv.
+## Since 2026-11-17 (JWT) it logs in first (while the DB Manager API is up).
 ## The script tells you when to STOP and when to RESTART the DB Manager API
 ## (Tab F), and waits until it sees that you did it.
 
@@ -26,6 +27,30 @@ lines = []
 results = []
 
 
+# ---------- Login (JWT) ----------
+# Backend routes need a token since 2026-11-17. The password is asked
+# hidden (or read from IDS_TEST_USERNAME / IDS_TEST_PASSWORD) and never saved.
+import getpass
+import os
+
+
+def get_token():
+    username = os.getenv("IDS_TEST_USERNAME") or input("Login username: ").strip()
+    password = os.getenv("IDS_TEST_PASSWORD") or getpass.getpass("Login password (hidden): ")
+    response = requests.post(
+        "http://127.0.0.1:8000/auth/login",
+        json={"username": username, "password": password},
+        timeout=10,
+    )
+    if response.status_code != 200:
+        print(f"LOGIN FAILED: HTTP {response.status_code} {response.text}")
+        sys.exit(1)
+    return response.json()["access_token"]
+
+
+AUTH_HEADERS = {"Authorization": f"Bearer {get_token()}"}
+
+
 def log(text=""):
     print(text)
     lines.append(text)
@@ -43,7 +68,7 @@ def state():
 
 def timed_read(label):
     start = time.perf_counter()
-    response = requests.get(f"{BACKEND}{READ_PATH}", timeout=30)
+    response = requests.get(f"{BACKEND}{READ_PATH}", headers=AUTH_HEADERS, timeout=30)
     seconds = round(time.perf_counter() - start, 2)
     try:
         detail = response.json().get("detail", "")

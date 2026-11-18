@@ -39,3 +39,21 @@ def retrieve_alerts():
         "status": "completed",
         "alerts": alerts
     }
+
+# ADDED (Saif, for JWT login - Lawson to review)
+# Internal endpoint: only the Backend calls it, to verify a login.
+# It returns the bcrypt HASH, never a plain password.
+@app.get("/users/{username}")
+def retrieve_user(username: str):
+    user = db_manager_retrieve.get_user(username)
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    return{
+        "status": "completed",
+        "user": user
+    }

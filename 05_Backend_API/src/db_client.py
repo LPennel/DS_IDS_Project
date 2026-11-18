@@ -3,6 +3,8 @@
 ## Every read from the DB Manager goes through get_from_db_manager(),
 ## and every call passes through the Circuit Breaker.
 
+from urllib.parse import quote
+
 import requests
 from fastapi import HTTPException
 
@@ -66,3 +68,15 @@ def get_from_db_manager(path):
 
 def breaker_status():
     return db_breaker.status()
+
+
+def get_user(username):
+    """Returns the user dict from the DB Manager, or None if it does not exist.
+    Goes through get_from_db_manager(), so login is also protected by the
+    Circuit Breaker (DB Manager down -> 503, not a hang)."""
+    try:
+        return get_from_db_manager(f"/users/{quote(username, safe='')}")["user"]
+    except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            return None
+        raise

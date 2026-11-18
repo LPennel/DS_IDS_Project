@@ -4,9 +4,10 @@ from datetime import datetime
 from pathlib import Path
 
 import redis
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
 
-from . import db_client
+from . import auth, db_client
 
 
 app = FastAPI(
@@ -56,6 +57,38 @@ def health_check():
     }
 
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/auth/login")
+def login(request: LoginRequest):
+    # Backend -> REST -> DB Manager (/users/{username}); never MySQL directly
+    user = db_client.get_user(request.username)
+
+    if not auth.check_login(user, request.password):
+        # Same message for unknown user and wrong password
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password"
+        )
+
+    return {
+        "access_token": auth.create_access_token(user),
+        "token_type": "bearer",
+        "expires_in": auth.TOKEN_MINUTES * 60
+    }
+
+
+@app.get("/auth/me")
+def who_am_i(token: dict = Depends(auth.require_token)):
+    return {
+        "username": token["sub"],
+        "user_id": token["user_id"]
+    }
+
+
 @app.get("/circuit-breaker/status")
 def circuit_breaker_status():
     # Shows the Backend -> DB Manager circuit state (for demo and testing)
@@ -63,7 +96,7 @@ def circuit_breaker_status():
 
 
 @app.post("/simulate")
-def simulate_events():
+def simulate_events(token: dict = Depends(auth.require_token)):
 
     try:
         redis_client.ping()
@@ -112,17 +145,18 @@ def simulate_events():
 
 # Read routes: Backend -> REST -> DB Manager API (8001) -> MySQL.
 # The Backend never queries MySQL directly.
+# All read routes and /simulate require a valid JWT (auth.require_token).
 
 @app.get("/network_events")
-def retrieve_networkevents():
+def retrieve_networkevents(token: dict = Depends(auth.require_token)):
     return db_client.get_from_db_manager("/network_events")
 
 
 @app.get("/detections")
-def retrieve_detections():
+def retrieve_detections(token: dict = Depends(auth.require_token)):
     return db_client.get_from_db_manager("/detections")
 
 
 @app.get("/alerts")
-def retrieve_alerts():
+def retrieve_alerts(token: dict = Depends(auth.require_token)):
     return db_client.get_from_db_manager("/alerts")
