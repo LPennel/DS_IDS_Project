@@ -1,0 +1,31 @@
+CIRCUIT BREAKER TEST (Backend -> DB Manager REST)
+==================================================
+Run at: 2026-11-17T16:09:09
+
+Phase 1: DB Manager API up
+  breaker settings: threshold=3 failures, recovery=15 s
+  normal read                HTTP 200   0.04 s  circuit=CLOSED    
+  [PASS] Normal read works, circuit CLOSED
+
+Phase 2: DB Manager API down
+  failing call 1             HTTP 503   2.04 s  circuit=CLOSED    DB Manager unavailable (ConnectionError)
+  [PASS] Call 1: controlled 503, circuit still CLOSED
+  failing call 2             HTTP 503   2.02 s  circuit=CLOSED    DB Manager unavailable (ConnectionError)
+  [PASS] Call 2: controlled 503, circuit still CLOSED
+  failing call 3             HTTP 503   2.05 s  circuit=OPEN      DB Manager unavailable (ConnectionError)
+  [PASS] Call 3: controlled 503, circuit now OPEN
+  fast-fail call 1           HTTP 503    0.0 s  circuit=OPEN      DB Manager unavailable (circuit OPEN, retry in 15.0 s)
+  [PASS] Fast-fail call 1: 503 while OPEN
+  fast-fail call 2           HTTP 503    0.0 s  circuit=OPEN      DB Manager unavailable (circuit OPEN, retry in 15.0 s)
+  [PASS] Fast-fail call 2: 503 while OPEN
+  fast-fail call 3           HTTP 503    0.0 s  circuit=OPEN      DB Manager unavailable (circuit OPEN, retry in 15.0 s)
+  [PASS] Fast-fail call 3: 503 while OPEN
+  [PASS] Fast-fail calls answer in under 0.5 s (no network wait)  (real ~2.04 s vs fast ~0.0 s)
+
+Phase 3: DB Manager API back up
+  trial call (HALF_OPEN)     HTTP 200   0.08 s  circuit=CLOSED    
+  [PASS] Trial call succeeds and circuit CLOSES
+  normal read                HTTP 200   0.03 s  circuit=CLOSED    
+  [PASS] Normal reads work again
+
+RESULT: PASS (10/10 checks)

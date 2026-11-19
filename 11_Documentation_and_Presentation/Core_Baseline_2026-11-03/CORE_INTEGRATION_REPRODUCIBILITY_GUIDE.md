@@ -2,7 +2,7 @@
 ## Core Integration Reproducibility Guide
 
 **Project:** CS512A Distributed Network Intrusion Detection and Alerting System  
-**Baseline date:** 2026-11-03 · **Updated:** 2026-11-17 (JWT login + users endpoint; earlier: REST read API, Circuit Breaker)  
+**Baseline date:** 2026-11-03 · **Updated:** 2026-11-19 (React dashboard; earlier: JWT, REST read API, Circuit Breaker)  
 **Purpose:** Allow another team member to reproduce the working core integration on a Windows machine.
 
 ---
@@ -36,7 +36,7 @@ Redis Pub/Sub
 DB Manager -> ALERTS -> MySQL
                               |
 Backend (8000) --REST + Circuit Breaker--> DB Manager REST API (8001) --> MySQL   (reads)
-Dashboard/user --JWT--> Backend (8000)   (all routes except /health need a token)
+React dashboard (5173) --JWT--> Backend (8000)   (all routes except /health need a token)
 ```
 
 Five demo events (`EVT-001` through `EVT-005`) were published, classified, persisted, and alerted on.
@@ -67,6 +67,8 @@ Milestone records:
 - `10_Testing\DB_REST_Tests\2026-11-13_DB_REST_Read_Test_Result_v0.1.md` (REST reads)
 - `10_Testing\Circuit_Breaker_Tests\2026-11-13_Circuit_Breaker_Test_Result_v0.1.md` (Circuit Breaker)
 - `10_Testing\JWT_Tests\2026-11-17_JWT_Test_Result_v0.1.md` (JWT)
+- `10_Testing\Dashboard_Tests\2026-11-19_Dashboard_Test_Result_v0.1.md` (dashboard)
+- `10_Testing\Integration_Test_Results\2026-11-19_End_to_End\2026-11-19_End_to_End_Functional_Test_Result_v0.1.md` (full system)
 
 ---
 
@@ -195,6 +197,15 @@ All three read routes go through `db_client.get_from_db_manager()`, protected by
 07_Alert_Service\src\alert_service.py
 07_Alert_Service\requirements.txt
 07_Alert_Service\README_Alert_Service.txt
+```
+
+## Frontend
+
+```text
+08_Frontend\ids-dashboard\src\App.jsx            (Sentinel IDS UI: overview, detections, alerts, system status)
+08_Frontend\ids-dashboard\src\services\api.js    (Backend client: JWT, 401/503 handling)
+08_Frontend\ids-dashboard\package.json + package-lock.json  (pinned versions)
+08_Frontend\README_Frontend.txt
 ```
 
 ## Integration and testing
@@ -651,6 +662,32 @@ Expected: `RESULT: PASS (12/12 checks)`
 
 ---
 
+# 11b. Dashboard setup (React)
+
+Install **Node.js LTS** from nodejs.org (default options), then open a **new** PowerShell window.
+
+```powershell
+node -v
+npm.cmd -v
+```
+
+PowerShell blocks `npm.ps1` by default, so always type `npm.cmd`.
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\08_Frontend\ids-dashboard"
+npm.cmd install
+npm.cmd run dev
+```
+
+Open http://localhost:5173 and sign in with a user from `create_user.py`.
+
+- `node_modules` is created inside OneDrive. It is listed in `.gitignore` but OneDrive still syncs it. Never copy it into the submission.
+- When downloading the project files one by one, browsers may rename `.gitignore` / `.env.example` (leading dot). Check that both names are correct.
+
+Test: `10_Testing\Dashboard_Tests\2026-11-17_Dashboard_Test_Checklist_v0.2.md` (11 steps).
+
+---
+
 # 12. Redis contracts
 
 ## `network.events`
@@ -839,9 +876,8 @@ Expected:
 
 This baseline does not yet include:
 
-- React dashboard
 - Docker Compose
-- final full-system test
+- Data-integrity validation and ML-output validation (Planner, 05 bucket)
 - final presentation/submission
 
 ---
@@ -903,3 +939,4 @@ Another teammate should be able to independently demonstrate:
 - Backend `/network_events`, `/detections`, `/alerts` return 5 / 5 / 4 (REST test 12/12)
 - Circuit Breaker test 11/11 (opens after 3 failures, fast-fails, recovers)
 - JWT test 14/14; full flow with login: `/simulate` with token -> fresh alerts read back with token
+- Dashboard: sign in at http://localhost:5173, Run simulation -> fresh detections/alerts appear; DB Manager down -> DB LINK: OPEN

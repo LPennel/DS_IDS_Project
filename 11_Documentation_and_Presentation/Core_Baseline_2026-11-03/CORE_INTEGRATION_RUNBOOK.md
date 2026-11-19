@@ -1,7 +1,8 @@
 # Distributed IDS Core Integration Runbook
 ## Exact commands for every future test run
 
-**Version:** 2026-11-17 (adds JWT login: every Backend route except /health and /circuit-breaker/status needs a token)
+**Version:** 2026-11-19 (adds the React dashboard, Tab G)
+**Earlier 2026-11-17:** JWT login (every Backend route except /health and /circuit-breaker/status needs a token)
 **Earlier 2026-11-13:** Circuit Breaker on Backend -> DB Manager REST
 **Also 2026-11-13:** DB Manager REST read API on port 8001 + Backend read routes
 **Earlier versions:** 2026-11-10 (Alert Service), 2026-11-03 (core)
@@ -37,7 +38,7 @@ DB Manager -> ALERTS
 MySQL
       |
       v
-DB Manager REST API (8001)  <--REST + Circuit Breaker--  Backend (8000)  <--  Dashboard (later)
+DB Manager REST API (8001)  <--REST + Circuit Breaker--  Backend (8000)  <--JWT--  Dashboard (5173)
 ```
 
 You need **6 terminal tabs** (all PowerShell: the prompt must start with `PS`):
@@ -48,6 +49,7 @@ You need **6 terminal tabs** (all PowerShell: the prompt must start with `PS`):
 - A: Alert Service
 - E: Backend (8000)
 - F: DB Manager REST API (8001)
+- G: Dashboard (React, 5173)
 
 ---
 
@@ -60,7 +62,7 @@ Get-CimInstance Win32_Process |
   Where-Object { $_.CommandLine -match "ml_service|db_manager_service|alert_service|uvicorn|spawn_main|redis-cli|Distributed_Network_IDS_Project" -and $_.ProcessId -ne $PID } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-Get-NetTCPConnection -LocalPort 8000,8001 -State Listen -ErrorAction SilentlyContinue |
+Get-NetTCPConnection -LocalPort 8000,8001,5173 -State Listen -ErrorAction SilentlyContinue |
   ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 
 docker restart ids-redis
@@ -180,6 +182,18 @@ $env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
 Expected: `Uvicorn running on http://127.0.0.1:8001` … `Application startup complete.`
 
 Start it from inside `06_DB_Manager` exactly as shown. `src.main:app` uses package-relative imports and fails if started any other way.
+
+## 7b. Tab G: Dashboard (5173)
+
+One time only (after a fresh copy): `npm.cmd install` in the same folder.
+
+```powershell
+cd "$env:OneDrive\Distributed_Network_IDS_Project\08_Frontend\ids-dashboard"
+npm.cmd run dev
+```
+
+Expected: `VITE v8.3.8 ready` and `Local: http://localhost:5173/`. Open that address in Chrome or Edge and sign in.
+Use `npm.cmd`, not `npm`: PowerShell blocks `npm.ps1` by default.
 
 ---
 
@@ -370,6 +384,10 @@ Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Tes
 | `DB_PASSWORD environment variable is not set` | new PowerShell window | Re-run the two `$secure` / `$env:DB_PASSWORD` lines in Tab C |
 | Docker unavailable | Docker Desktop not ready | Open Docker Desktop, wait, `docker start ids-redis` |
 | Backend `/alerts` etc. -> HTTP 503 "DB Manager unavailable (ConnectionError)" | DB Manager API (Tab F, 8001) is down | Start Tab F |
+| Dashboard: "No response from the Backend" | Backend (Tab E) not running, or it crashed on a request | Check Tab E; start it with `JWT_SECRET` |
+| Dashboard: red banner "circuit OPEN" | DB Manager API (Tab F) down | Start Tab F; the banner clears within ~20 s |
+| `npm : ... npm.ps1 cannot be loaded` | PowerShell script policy | Use `npm.cmd` |
+| Dashboard returns to sign-in "session has expired" | Backend restarted (new JWT secret) or token older than 60 min | Sign in again |
 | HTTP 401 "Not authenticated" | no token sent, or the Backend was restarted (new secret) | Log in again (LOG IN section) and pass `-Headers $H` |
 | HTTP 401 "Token expired, please log in again" | token older than 60 min | Log in again |
 | Backend does not start: `JWT_SECRET environment variable is not set` | secret line skipped in Tab E | Run the `$env:JWT_SECRET = ...` line, start again |
@@ -397,6 +415,7 @@ Known-good run: `10_Testing\Alert_Service_Tests\2026-11-10_Alert_Integration_Tes
 - [ ] Backend read routes return 5 / 5 / 4 (REST test 12/12)
 - [ ] Circuit breaker status = CLOSED
 - [ ] JWT test 14/14 (no token -> 401, valid login -> token, token -> 200)
+- [ ] Dashboard checklist 11/11 (sign in, Run simulation, fresh data, DB LINK OPEN/CLOSED, sign out)
 
 ---
 

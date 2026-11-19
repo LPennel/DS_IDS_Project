@@ -5,6 +5,7 @@ from pathlib import Path
 
 import redis
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import auth, db_client
@@ -13,6 +14,18 @@ from . import auth, db_client
 app = FastAPI(
     title="Distributed IDS Backend",
     version="0.2"
+)
+
+# CORS: allow the React dashboard (Vite dev server, port 5173) to call this API
+# from the browser. Only these two origins; only the methods/headers we use.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 CHANNEL = "network.events"
