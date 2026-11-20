@@ -1,0 +1,13 @@
+The database passes all integrity tests.
+It successfully:
+	Stores detections, events, alerts, and users
+	Does not create duplicates of rows after multiple simulations
+	Does not create orphan detections or alerts that lack an event_id
+	Does not create an alert on a normal detection
+	Does not create an attack detection with no alert
+	Has network_events "event_id" value as a unique foreign key in both the alerts and detections table
+
+The database passes a successful trace from network_event -> detections -> alerts using event.id.
+Use the following sql query to reproduce the trace:
+
+mysql -u YOUR_USER -p YOUR_DATABASE -e "SELECT ne.event_id, ne.event_timestamp, d.detection_id, d.detection_timestamp, a.alert_id, a.alert_timestamp, (ne.event_timestamp <= d.detection_timestamp AND d.detection_timestamp <= a.alert_timestamp) AS timestamps_valid, TIMESTAMPDIFF(SECOND, ne.event_timestamp, a.alert_timestamp) AS total_trace_seconds FROM network_event ne LEFT JOIN detections d ON d.event_id = ne.event_id  LEFT JOIN alerts a ON a.event_id = d.event_id ORDER BY ne.event_timestamp DESC LIMIT 10;"
