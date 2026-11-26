@@ -1,0 +1,25 @@
+DB MANAGER REST READ API TEST
+=============================
+Run at: 2026-11-14T15:14:25
+
+1. Health
+  [PASS] DB Manager API /health  ({'status': 'ok', 'service': 'dbmanager-api'})
+  [PASS] Backend /health  ({'status': 'ok', 'service': 'backend-api'})
+
+2. Direct reads from DB Manager API (8001)
+  [PASS] GET /network_events returns 5 rows  (got 5)
+  [PASS] GET /detections returns 5 rows  (got 5)
+  [PASS] GET /alerts returns 4 rows  (got 4)
+
+3. Content checks
+  [PASS] EVT-002 alert is A-002, ATTACK, confidence 1  ({'alert_id': 'A-002', 'event_id': 'EVT-002', 'confidence': 1.0, 'prediction': 'ATTACK', 'alert_timestamp': '2026-11-14T15:01:28', 'received_at': '2026-11-14T15:01:28'})
+  [PASS] EVT-003 (NORMAL) has no alert
+  [PASS] Every alert is an ATTACK
+  [PASS] Every alert traces to a detection and an event (same event_id)
+
+4. Backend pass-through (8000 -> 8001)
+  [PASS] Backend GET /network_events matches DB Manager API  (5 rows)
+  [PASS] Backend GET /detections matches DB Manager API  (5 rows)
+  [PASS] Backend GET /alerts matches DB Manager API  (4 rows)
+
+RESULT: PASS (12/12 checks)
