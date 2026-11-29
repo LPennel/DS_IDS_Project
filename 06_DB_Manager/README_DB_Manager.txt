@@ -1,88 +1,116 @@
-README:
+DISTRIBUTED NETWORK IDS
+DB MANAGER (MySQL, Redis subscriber, REST read API)
+===================================================
+Owner: Lawson Pennel
+Version: 1.0 (2026-11-28). Consolidates the earlier README and the v0.2
+security.alerts addition. Draft prepared by Saif; Lawson to review.
 
-MySQL Setup:
-1. Install MySQL
-2. Create, and note down local MySQL password
-3. Setup Local Database
-4. Name Local Database "ds_ids_project"
 
-SQLAlchemy Connection: SQLAlchemy connects to the local database as shown in "SQLAlchemy_IDS_ConnectMySQL.py". 
+1. PURPOSE
+----------
+The DB Manager is the only component that touches MySQL. It has two processes:
+- Subscriber (src\db_manager_service.py): listens to all 3 Redis channels and
+  stores every event, detection and alert.
+- REST read API (src\main.py, port 8001): serves stored data to the Backend
+  through the Repository Pattern (src\db_manager_retrieve.py).
 
-Table Structure: 
-Each table is structured to align with its Redis Message counterpart. 
-Each table, with the exception of "users" has an additional timestamp column "received_at" which represents when the event is stored in the database.
-All tables, with the exception of "users" is connected together by their "event_id" values.
-The "users" table is independent from all other tables.
-An overview of all tables and their connections can be seen in the IDS_ERD uploaded in "06_DB_Manager/database_design"
 
-create_user.py - Covers the creation and insertion of a user and their hashed password into the user table of the database
+2. DEPENDENCIES
+---------------
+MySQL Server with a database named ds_ids_project.
+Python packages pinned in requirements.txt:
+  SQLAlchemy==2.1.6, PyMySQL==1.2.3, redis==8.1.0, fastapi==0.162.4,
+  uvicorn==0.54.0, bcrypt==5.0.0
+Redis running on localhost:6379 (subscriber only).
+Environment variable DB_PASSWORD (MySQL password). Never stored in files.
 
-db_manager_retrieve.py - Contains the functions that retrieve data from the database. Each function is created according to the repository architecture in accordance with defined project guidelines.
+Files (src):
+  SQLAlchemy_IDS_ConnectMySQL.py   engine (reads DB_PASSWORD)
+  SQLAlchemy_IDS_CreateTables.py   table models
+  db_manager_service.py            Redis subscriber, insert-or-update by event_id
+  db_manager_retrieve.py           BaseRepository + one repository per table
+  main.py                          REST read API
+  create_user.py                   creates a login user with a bcrypt hash
+ERD: database_design\IDS_ERD.png
 
-db_manager_service.py - Allows for communication between the database and REDIS. The DB_Manager listens to all three REDIS channels and save an messages that pass through those channels. If the message is already save to the database but is passed through DB_Manager again then the entry in the database is updated accordingly.
 
-main.py - Central script for the DB_REST API. Allows for the primary backend API to retrieve information from the database without a direct connection to it. Contains database endpoints to retrieve detections, alerts, network_events, and users, as well as an API health check.
+3. HOW TO RUN
+-------------
+One-time setup (from 06_DB_Manager):
+  python -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  (MySQL: create the database ds_ids_project, then)
+  .\.venv\Scripts\python.exe src\SQLAlchemy_IDS_CreateTables.py
+  .\.venv\Scripts\python.exe src\create_user.py     (one login user, password 8+ chars)
 
-SQLAlchemy_IDS_ConnectMySQL.py - Script which defines MySQL engine for SQLAlchemy allowing for database transactions.
+Set the password in each new PowerShell window:
+  $secure = Read-Host "Enter your MySQL root password" -AsSecureString
+  $env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
 
-SQLAlchemy_IDS_CreateTables.py - Creates the individual tables for the MySQL database. Defines different table columns, datatype of each row, table names, and indexes of each table.
+Subscriber (Tab C, start FIRST):
+  .\.venv\Scripts\python.exe src\db_manager_service.py
+  Expected: "DB Manager listening on:" network.events, detection.results, security.alerts
 
-README_DB_Manager - v0.2 addition (2026-11-10): security.alerts persistence
-==========================================================================
+REST API (Tab F, from 06_DB_Manager exactly):
+  .\.venv\Scripts\python.exe -m uvicorn src.main:app --reload --port 8001
+  Expected: "Uvicorn running on http://127.0.0.1:8001"
 
-What changed in src\db_manager_service.py
------------------------------------------
-1. New channel constant:      ALERT_CHANNEL = "security.alerts"
-2. Import adds Alerts:        from SQLAlchemy_IDS_CreateTables import NetworkEvent, Detections, Alerts
-3. Subscribes to 3 channels:  network.events, detection.results, security.alerts
-4. New function save_alert(): same insert-or-update pattern as save_detection()
-5. Dispatch loop:             elif channel == ALERT_CHANNEL: save_alert(data)
+Do NOT run tests\SQLAlchemy_IDS_Test.py against the demo database: it re-creates
+a "Test" user with a plain-text password.
 
-Nothing else changed. The logic of save_network_event() and
-save_detection() is unchanged. No schema change: the ALERTS table already
-exists in SQLAlchemy_IDS_CreateTables.py.
 
-Mapping: security.alerts -> ALERTS
-----------------------------------
-alert_id         = "A-" + last 3 chars of event_id  (EVT-002 -> A-002)
-event_id         = message event_id (FK to NETWORK_EVENT, UNIQUE)
-prediction       = message prediction
-confidence       = message confidence
-alert_timestamp  = message timestamp (when Alert Service raised it)
-received_at      = datetime.now() when DB Manager stored it
+4. INPUTS
+---------
+Redis (subscriber):
+  network.events     -> NETWORK_EVENT
+  detection.results  -> DETECTIONS
+  security.alerts    -> ALERTS
+REST (API, called only by the Backend):
+  GET /health
+  GET /network_events, /detections, /alerts
+  GET /users/{username}   (internal, for login; 404 if unknown)
+Contract: 02_Requirements_and_Design\Interface_Contracts\2026-11-13_DB_Manager_REST_Contract_v0.2.md
 
-Dual timestamps: alert_timestamp is the producer's time and
-received_at is the consumer's time. The gap between them shows
-end-to-end delivery latency.
 
-Repeat runs
------------
-First run: Action: INSERTED. Repeat runs: Action: UPDATED (one row per event_id).
+5. OUTPUTS
+----------
+MySQL tables (ERD):
+  NETWORK_EVENT  event_id (PK), event_timestamp, received_at, features (JSON)
+  DETECTIONS     detection_id (PK), event_id (FK, unique), prediction, confidence,
+                 detection_timestamp, received_at
+  ALERTS         alert_id (PK), event_id (FK, unique), prediction, confidence,
+                 alert_timestamp, received_at
+  USERS          user_id (PK), user name, bcrypt password hash, created_at
+Dual timestamps: *_timestamp is the producer's time, received_at the DB Manager's.
 
-Expected startup output
------------------------
-Connected to Redis.
-Connected to MySQL through SQLAlchemy.
-DB Manager listening on:
-- network.events
-- detection.results
-- security.alerts
-Press Ctrl+C to stop.
+Write rules (subscriber):
+- Each save runs in its own SQLAlchemy session: commit on success, rollback on error.
+- Insert-or-update by event_id: first run "Action: INSERTED", repeat runs
+  "Action: UPDATED". One row per event, never duplicates.
+- detection_id = "D-" + last 3 chars of event_id; alert_id = "A-" + last 3 chars.
+- Foreign keys hold because one Redis connection receives all 3 channels in
+  publish order: event, then detection, then alert.
 
-Why the foreign key does not fail
----------------------------------
-ALERTS.event_id must already exist in NETWORK_EVENT. DB Manager uses a
-single Redis connection for all three channels, and Redis delivers
-messages to one connection in the order they were published. The
-network.events message for EVT-002 is always published before the ML
-result for EVT-002, which is always published before the alert. So
-DB Manager always stores the event first.
+REST responses:
+  {"status":"completed","events":[...]}, {"status":"completed","detections":[...]},
+  {"status":"completed","alerts":[...]}, {"status":"completed","user":{...}}
 
-Known limitations
------------------
-- alert_id uses event_id[-3:], like detection_id. Event IDs that are not
-  in EVT-nnn form, or more than 999 events, would collide.
-  This is acceptable for the 5-event demo and is the same limitation
-  DETECTIONS already has.
-- Not yet refactored to the Repository Pattern. That is a separate,
-  Lawson-owned task. It is a locked design decision, so it still has to be done.
+Repository Pattern (db_manager_retrieve.py):
+  BaseRepository: get_all(), get_id(record_id) on an injected engine
+  NetworkEventsRepository, DetectionsRepository, AlertsRepository: name their table only
+  UsersRepository: get_by_username(), maps "User Name"/"Password" to user_name/password_hash
+
+Evidence (10_Testing): DB REST read test 12/12 (2026-11-13, 2026-11-19);
+database integrity validation (Integrity-Test-Image1).
+
+
+6. KNOWN LIMITATIONS
+--------------------
+- Reads support only "get all" and "get by id"; no filtering, sorting or paging.
+- detection_id / alert_id use the last 3 characters of event_id; more than 999
+  events, or IDs not in EVT-nnn form, would collide.
+- USERS column names ("User Name", "Password") differ from the ERD
+  (user_name, password_hash); UsersRepository maps them.
+- If the subscriber is down when messages are published, they are lost
+  (Redis Pub/Sub keeps no messages).
+- One subscriber process; no horizontal scaling.
